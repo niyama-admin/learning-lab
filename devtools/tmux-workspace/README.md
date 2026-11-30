@@ -31,6 +31,25 @@ alias nt=niyama-tmux
 
 Run `nt` from any directory. Every pane starts in that directory, or in `$REPO` if set. Running it again attaches to the existing session. To rebuild after changing the scripts: `tmux kill-session -t niyama && nt`.
 
+## tmux.conf
+
+`tmux.conf` is the tmux configuration the workspace was built and tested with. It is optional (the scripts do not depend on it), but it is what makes the layout comfortable:
+
+- windows and panes are numbered from 1, so `Ctrl-b 1/2/3` match the window order;
+- mouse on, vi-style copy mode, and `pbcopy` clipboard integration on macOS;
+- `Ctrl-b |` and `Ctrl-b -` split in the current directory, `Ctrl-b r` reloads the config, `Alt` + arrows switch panes, `Ctrl-b H/J/K/L` resize;
+- wheel scrolling that works inside full-screen apps such as Claude Code: the wheel is passed through when the app asks for mouse events, becomes Up/Down keys on the alternate screen, and enters copy mode in a normal shell;
+- a plain status bar with the session name and the time.
+
+Install:
+
+```sh
+cp tmux.conf ~/.tmux.conf        # or merge it into an existing file
+tmux source-file ~/.tmux.conf    # or press Ctrl-b r from inside tmux
+```
+
+It is macOS-flavoured: the clipboard bindings call `/usr/bin/pbcopy`.
+
 ## How the session panes choose what to show
 
 The five bottom panes behave as an LRU cache over your background sessions. A loop started with the workspace runs `niyama-tmux-sync` every 10 seconds (it stops when the tmux session ends):
