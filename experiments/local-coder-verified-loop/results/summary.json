@@ -1,0 +1,106 @@
+[
+ {
+  "family": "original",
+  "arm": "local-loop",
+  "description": "Local coder, loop on, thinking on",
+  "attempts": 30,
+  "right": 22,
+  "clean": 20
+ },
+ {
+  "family": "original",
+  "arm": "local-loop-emptyfix",
+  "description": "Local coder, loop on, thinking on, empty-reply fix",
+  "attempts": 30,
+  "right": 22,
+  "clean": 21
+ },
+ {
+  "family": "original",
+  "arm": "local-loop-nothink",
+  "description": "Local coder, loop on, thinking off, bug-review send-backs",
+  "attempts": 30,
+  "right": 21,
+  "clean": 19
+ },
+ {
+  "family": "original",
+  "arm": "local-nochecks",
+  "description": "Local coder, no checks, no send-backs",
+  "attempts": 30,
+  "right": 16,
+  "clean": 8
+ },
+ {
+  "family": "original",
+  "arm": "sonnet-loop",
+  "description": "Claude Sonnet 5.5 in Claude Code, with its tools",
+  "attempts": 30,
+  "right": 24,
+  "clean": 24
+ },
+ {
+  "family": "original",
+  "arm": "sonnet-nochecks",
+  "description": "Claude Sonnet 5.5, no way to build or test",
+  "attempts": 30,
+  "right": 27,
+  "clean": 24
+ },
+ {
+  "family": "original",
+  "arm": "local-hosted-fixer",
+  "description": "Local coder + hosted model fixing bug-review findings",
+  "attempts": 30,
+  "right": 26,
+  "clean": 25
+ },
+ {
+  "family": "harder",
+  "arm": "local-unsliced",
+  "description": "Local coder, one attempt, 120 turns",
+  "attempts": 29,
+  "right": 0,
+  "clean": 0
+ },
+ {
+  "family": "harder",
+  "arm": "local-400-turns",
+  "description": "Local coder, unsliced, up to 400 turns",
+  "attempts": 10,
+  "right": 0,
+  "clean": 0
+ },
+ {
+  "family": "harder",
+  "arm": "local-sliced-sonnet-plans",
+  "description": "Local coder, slices planned by Sonnet",
+  "attempts": 18,
+  "right": 9,
+  "clean": 9
+ },
+ {
+  "family": "harder",
+  "arm": "local-sliced-local-plans",
+  "description": "Local coder, slices planned by the local model",
+  "attempts": 9,
+  "right": 0,
+  "clean": 0
+ },
+ {
+  "family": "harder",
+  "arm": "local-sliced-by-file",
+  "description": "Local coder, one slice per source file (stopped after 2)",
+  "attempts": 2,
+  "right": 0,
+  "clean": 0
+ },
+ {
+  "family": "harder",
+  "arm": "sonnet-unsliced",
+  "description": "Claude Sonnet 5.5 in Claude Code",
+  "attempts": 30,
+  "right": 29,
+  "clean": 17
+ }
+]

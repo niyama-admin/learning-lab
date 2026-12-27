@@ -1,0 +1,212 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "list_repository_tree",
+      "description": "List the files and directories under a readable path.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Plain repository-relative path, no leading slash; '.' for the root."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_repository",
+      "description": "Search file contents under readable paths for a text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "path_bounds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "result_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "context_lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 40,
+            "description": "Lines of the file to show above and below each hit (0 to 40), so one search can replace a search and a read. Fewer hits are shown when the context is large."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_repository_file",
+      "description": "Read a readable file, optionally a line range.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Read one whole function, component, class or type by its name instead of a line range. Do not combine with start_line or end_line."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "apply_repository_patch",
+      "description": "Change an authorized file: replacements to change an existing file, append to add text at the end of an existing file, content to create a new file. Send exactly one of the three.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "replacements": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "description": "For an existing file: one to eight {find, replacement} objects. Never an empty list or a unified diff.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64000,
+                  "description": "Exact unique text copied from the authorized file."
+                },
+                "replacement": {
+                  "type": "string",
+                  "maxLength": 64000,
+                  "description": "The text that replaces find exactly once."
+                }
+              },
+              "required": [
+                "find",
+                "replacement"
+              ]
+            }
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000,
+            "description": "Use only to create an authorized file, with its complete contents."
+          },
+          "append": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000,
+            "description": "Add text to the END of an existing authorized file, with no find text."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inspect_git_diff",
+      "description": "Show the current uncommitted diff of the authorized paths.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_profile_validation",
+      "description": "Run one of the profile's validation commands by id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "report_blocker",
+      "description": "Report that the task cannot be completed, with evidence.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "category",
+          "summary"
+        ]
+      }
+    }
+  }
+]
