@@ -2,6 +2,8 @@
 
 **Status:** harness and results published; the test set is private and is not included. A suite built from an open-source repository, which anyone can rerun, is in progress.
 
+**Paper:** [`PAPER.md`](PAPER.md) is the full write-up; this README is the short version with the data.
+
 **Question.** Can a small open-weight model (here `qwen3.6:35b`, 256k context, run locally) deliver bounded changes in a real repository at a quality close to a frontier model (here Claude Sonnet 5.5 in Claude Code), when it is given an agent loop that builds and tests, and checks that send work back?
 
 ## How an attempt is measured
