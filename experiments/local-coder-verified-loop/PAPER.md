@@ -40,6 +40,28 @@ A written story becomes a draft pull request through planning, coding in a sandb
 - **Advisory bug review.** It never rejects a change, because it wrongly flags some good ones. Its findings are listed on the draft pull request for a person to act on.
 - **Records.** Every prompt, reply and transcript from the local models is kept on the machine.
 
+### The evaluation harness
+
+```mermaid
+flowchart TD
+  suite["Suite<br/>stories: brief, owned files,<br/>hidden tests, reference fix"] --> runner
+  planner["Planner (sliced arms)<br/>Sonnet via Claude Code,<br/>or the local model reading code"] --> runner
+  writer["Acceptance-test writer<br/>Sonnet or a hosted open model;<br/>test must fail on the old code"] --> runner
+  runner["Runner (run-eval.mjs)<br/>picks the arm from flags, makes a git workspace<br/>at the base commit, repeats each story, records attempts"]
+  runner --> loop
+  loop["Agent loop (eval)<br/>builds the first message, validates each tool call,<br/>caps turns and time, sends failed checks back"]
+  loop --> proxy["Model proxy (ACP code)<br/>the same proxy OpenHands calls in production;<br/>trims old tool output, retries, limits reply length"]
+  proxy --> model["Model<br/>coder: qwen3.6 35b, local, on Ollama<br/>reviews and tests: hosted open models, paid"]
+  loop -- tool calls --> bridge["Tool bridge (Python)<br/>runs ACP's production tool file: read, search, list,<br/>edit, git diff, run checks, report a blocker"]
+  bridge --> workspace["Workspace<br/>git copy of the repository at the commit before the story"]
+  workspace --> grader["Grader<br/>adds the hidden tests the coder never saw,<br/>runs them and the static checks"]
+  grader --> results["Results<br/>one record per attempt, then comparison tables and dashboard"]
+  classDef standin fill:#e3effb,stroke:#1f6fd1,stroke-width:2px
+  class loop standin
+```
+
+The highlighted loop stands in for OpenHands. In production the same model proxy and the same tool file run inside an OpenHands agent server in a Docker sandbox. The harness does not start that server: it runs a plain loop against the proxy and the tool file, so tool behaviour and context trimming match production, while OpenHands' own conversation handling is not exercised. The frontier arm is separate: Claude Code runs the same stories with its own loop and tools, so the gap to the local coder mixes the model with its harness.
+
 ## How we measure
 
 Every coding result is graded by tests the coder never sees. An attempt counts as clean only if those tests pass, the visible checks pass, a test was added, no placeholder code remains and nothing outside the planned files changed. "Right" means the hidden tests all pass; a 99% pass is not right.
