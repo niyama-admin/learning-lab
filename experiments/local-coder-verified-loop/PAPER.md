@@ -103,7 +103,7 @@ With plans from the local model itself, none of nine stories was right. It plann
 
 A third plan, made with no model, split each story into one slice per source file with its test, dependencies first. On the first two stories it passed 56% and 99% of hidden tests, so neither was right, and a story took up to 226 minutes. It was stopped after two stories. File-by-file is too crude: each file is written without the story's rules in mind.
 
-**Acceptance tests written before coding.** Sonnet wrote one per harder story from the story text and the old code. Eight of ten were usable, six of those also pass the real merged change, and only those six are given to the coder. Three tests rejected the real change and one story never got a usable test, so the verifier can be tested on six stories, not ten. This arm is running.
+**Acceptance tests written before coding.** Sonnet wrote one per harder story from the story text and the old code. Eight of ten were usable, six of those also pass the real merged change, and only those six are given to the coder. Three tests rejected the real change and one story never got a usable test, so the verifier can be tested on six stories, not ten. With Sonnet's slices, a final stage against the test, and one attempt per story, the local coder got 4 of 6 right (4 stories), against 6 of 11 attempts on the same six stories without the test. On five stories it scored the same or higher: one story rose from 93% to 98% of hidden tests and another went from 95% on one attempt to all tests passing. The sixth fell from right to 60% after three slices hit the turn limit and the finishing stage ran out of time. One attempt per story cannot separate a real gain from variation, so this is a promising signal, not a result.
 
 Other observations:
 
@@ -191,7 +191,7 @@ Nothing here yet supports a general claim.
 | 2 | Code checks, tests and send-backs | 22 of 30 |
 | 3 | Hosted bug review | Send-back: 21 of 30, no gain. Hosted fixer: 26 to 27 of 30 |
 | 4 | Repository recipe and similar past changes | No effect: 16 of 21 with and without |
-| 5 | Hosted acceptance test, then retries | Simulated only |
+| 5 | Acceptance test written first, coder must pass it | 4 of 6 right on the six stories with a fair test, against 6 of 11 attempts without; one attempt each |
 | 6 | A frontier model alone | 24 of 30; 29 of 30 on the harder stories |
 
 - **Leakage control.** Recipes and examples come only from history older than the task being tested.

@@ -39,11 +39,12 @@ Reading (judgment): on small changes the loop helps the local coder (about 4 mor
 | Local coder, unsliced, 120 turns | 29 | 0 |
 | Local coder, unsliced, up to 400 turns | 10 | 0 |
 | Local coder, slices planned by Sonnet | 18 | 9 (5 of 10, then 4 of 8) |
+| Local coder, Sonnet slices, then a finishing stage against an acceptance test (six stories with a fair test) | 6 | 4 (the same six stories without the test: 6 of 11 attempts) |
 | Local coder, slices planned by the local model | 9 | 0 |
 | Local coder, one slice per source file | 2 | 0 (stopped early) |
 | Claude Sonnet 5.5 | 30 | 29 |
 
-Reading (judgment): the gap opens on larger changes, and what closes part of it is a good plan for the coder to follow in small slices. Planning with Sonnet cost about $0.69 a story at list price; Sonnet doing the whole story costs about $1.40. Not yet measured: acceptance tests written before coding and required to pass (built, tests being written).
+Reading (judgment): the gap opens on larger changes, and what closes part of it is a good plan for the coder to follow in small slices. Planning with Sonnet cost about $0.69 a story at list price; Sonnet doing the whole story costs about $1.40. Acceptance tests written before coding and required to pass: a promising signal on six stories, one attempt each (see the paper); not yet a result.
 
 ## What is not included, and why
 

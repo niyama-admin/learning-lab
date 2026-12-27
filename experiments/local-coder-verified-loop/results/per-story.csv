@@ -99,6 +99,12 @@ harder,local-sliced-sonnet-plans,H07,2,1,1,0.997,45.8
 harder,local-sliced-sonnet-plans,H08,1,0,0,0.0,82.5
 harder,local-sliced-sonnet-plans,H09,2,0,0,0.93,62.0
 harder,local-sliced-sonnet-plans,H10,2,1,1,0.986,51.4
+harder,local-sliced-sonnet-plans-acceptance,H03,1,0,0,0.6,137.8
+harder,local-sliced-sonnet-plans-acceptance,H04,1,1,1,1.0,30.6
+harder,local-sliced-sonnet-plans-acceptance,H05,1,1,1,1.0,18.3
+harder,local-sliced-sonnet-plans-acceptance,H06,1,1,1,1.0,98.0
+harder,local-sliced-sonnet-plans-acceptance,H09,1,0,0,0.977,76.8
+harder,local-sliced-sonnet-plans-acceptance,H10,1,1,1,1.0,44.8
 harder,local-sliced-local-plans,H01,1,0,0,0.026,153.6
 harder,local-sliced-local-plans,H02,1,0,0,0.992,84.6
 harder,local-sliced-local-plans,H03,1,0,0,0.5,69.3

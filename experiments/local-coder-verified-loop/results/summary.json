@@ -81,6 +81,14 @@
  },
  {
   "family": "harder",
+  "arm": "local-sliced-sonnet-plans-acceptance",
+  "description": "Local coder, Sonnet-planned slices, then a finishing stage against an acceptance test (six stories with a fair test)",
+  "attempts": 6,
+  "right": 4,
+  "clean": 4
+ },
+ {
+  "family": "harder",
   "arm": "local-sliced-local-plans",
   "description": "Local coder, slices planned by the local model",
   "attempts": 9,
