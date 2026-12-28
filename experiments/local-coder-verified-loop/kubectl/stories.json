@@ -5,7 +5,7 @@
   "."
  ],
  "defaultBranch": "origin/master",
- "note": "commits of the published kubectl mirror 38 candidates were checked; 8 had no test that tells the change apart and were dropped before briefs were written; 2 more were excluded after the suite check (see \"excluded\"). 28 are scored.",
+ "note": "38 candidates were listed and briefed. 8 were dropped by the suite builder because no test fails without the change; 2 more were excluded after the suite check (see \"excluded\"). 28 are scored.",
  "previouslyUnsound": {},
  "stories": [
   {
@@ -66,7 +66,8 @@
     "TODO"
    ],
    "date": "2026-10-23",
-   "lines": 394
+   "lines": 394,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-64d0189",
@@ -93,7 +94,8 @@
     "TODO"
    ],
    "date": "2026-10-02",
-   "lines": 536
+   "lines": 536,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-8fe8ae1",
@@ -262,7 +264,8 @@
     "TODO"
    ],
    "date": "2026-07-09",
-   "lines": 643
+   "lines": 643,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-0814ca5",
@@ -305,7 +308,8 @@
     "TODO"
    ],
    "date": "2026-03-09",
-   "lines": 247
+   "lines": 247,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-b902e43",
@@ -412,7 +416,8 @@
     "TODO"
    ],
    "date": "2025-11-06",
-   "lines": 187
+   "lines": 187,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-a324dea",
@@ -439,7 +444,8 @@
     "TODO"
    ],
    "date": "2025-10-27",
-   "lines": 238
+   "lines": 238,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-6f08f37",
@@ -560,7 +566,8 @@
     "TODO"
    ],
    "date": "2025-05-06",
-   "lines": 366
+   "lines": 366,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   },
   {
    "id": "k-cb7efba",
@@ -571,7 +578,8 @@
     "TODO"
    ],
    "date": "2025-05-21",
-   "lines": 316
+   "lines": 316,
+   "excluded": "no test fails without the change, so no test tells the change apart"
   }
  ]
 }
