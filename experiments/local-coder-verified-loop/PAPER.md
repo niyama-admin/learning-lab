@@ -163,6 +163,23 @@ Every result above is on a private repository, so a reader can audit the method 
 
 Two repositories were checked. wireguard-go (MIT) gave only 3 usable stories from 20 candidates, because many of its changes are refactors or speed-ups that no test tells apart, and older ones no longer link on current Go. The standalone kubectl mirror (Apache 2.0) has 96 changes since 2021 that add code and tests at 150 to 700 lines, 38 of them from 2025 to 2026. The 2026 changes are newer than most models' training data, which limits the contamination that a well-known public repository otherwise carries. The remaining steps are writing briefs from commit messages without revealing the fix, a fairness check, and running the same arms.
 
+### First reproducible numbers: kubectl
+
+The suite is 28 changes to the standalone kubectl mirror (Apache 2.0), 150 to 700 Go lines each, taken from 2025 to 2026 commits. The suite check requires that the real change passes every hidden test and the untouched code fails them. Of 30 candidates two were dropped after that check: one change does not build against its own module file, and one has a test that fails on the real change.
+
+Briefs were written by Sonnet from the commit message, the source change and the hidden tests, and a fairness check loops until every name the tests use is stated in the brief. That makes them more precise than our private briefs, so absolute scores are probably higher than on real, vaguer tasks; comparisons between arms are unaffected. Stories, commit hashes and briefs are in `kubectl/stories.json`.
+
+| Arm | Right (of 28) | Clean | Mean hidden-test pass | Mean minutes |
+| --- | --- | --- | --- | --- |
+| Claude Sonnet 5.5 in Claude Code, its own tools | 26 | 21 | 99% | 1.6 |
+| Local coder (qwen3.6 35B), loop on, unsliced | 16 | 11 | 70% | 10.8 |
+
+One attempt per story. The local coder got no story that Sonnet missed. Of its 12 misses, 5 scored 0% of hidden tests and 7 scored 50% to 92%, and 10 of the 12 stopped at the 120-turn cap. With 28 stories the local rate of 57% has a 95% interval of about 38% to 74%.
+
+The slicing arm (Sonnet plans the slices, the local coder implements them) is running on the 12 misses, with an unsliced repeat of the same 12 as the control. Stories picked because they failed once improve on a rerun partly by chance, so the repeat is what any slicing gain is measured against. Results will be added here.
+
+To rebuild the suite, clone the kubectl mirror, then run `harness/evals/replay/make-suite.mjs` on `kubectl/stories.json`. Contamination caveat: kubectl is public and models have seen older versions of it; the 2026 commits are newer than most training data.
+
 ## Related work
 
 [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) ([paper](https://arxiv.org/abs/2610.22732)) wraps coding agents with similar machinery, aimed at cost rather than capability. It learns short repository facts from past sessions, removes unused tools and stops stuck runs. It reports 18 to 31% lower cost on SWE-Bench tasks, with pass rates changing by -1.0 to +2.6 points. It tested frontier models only, so it does not say whether learned context helps a weak one. We checked its stuck-run budget against 60 of our replay attempts. It would have stopped 3 failing attempts and 3 successful ones.

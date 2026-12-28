@@ -46,7 +46,8 @@ export function gradeWorkspace({ task, suiteDir, project }) {
   const changes = readChanges(project);
   const role = task.requireTest ? 'frontend_engineer' : 'devops_engineer';
   const coverage = planCoverage({ changedPaths: changes.changedPaths, allowedWritePaths: task.ownedPaths, role, addedByPath: changes.addedByPath });
-  const stubs = placeholderLines(changes.addedByPath);
+  // A line the real change itself contains (upstream wording such as "hard-coded" in a comment) is not a stub; the story lists those.
+  const stubs = placeholderLines(changes.addedByPath).filter((line) => !(task.placeholderAllow ?? []).some((allowed) => line.includes(allowed.slice(0, 90))));
   const coverageProblems = coverage.problems.filter((problem) => !problem.startsWith('The candidate adds placeholder code'));
   const outside = changes.changedPaths.filter((path) => !task.ownedPaths.some((owned) => (owned.endsWith('/') ? path.startsWith(owned) : path === owned)));
 

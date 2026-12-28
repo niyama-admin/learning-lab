@@ -1,0 +1,577 @@
+{
+ "repository": "kubernetes/kubectl",
+ "module": ".",
+ "archivePaths": [
+  "."
+ ],
+ "defaultBranch": "origin/master",
+ "note": "commits of the published kubectl mirror 38 candidates were checked; 8 had no test that tells the change apart and were dropped before briefs were written; 2 more were excluded after the suite check (see \"excluded\"). 28 are scored.",
+ "previouslyUnsound": {},
+ "stories": [
+  {
+   "id": "k-a9b4369",
+   "commit": "a9b4369bea1b5b3565d8cdb425dcb7fff50d5f1d",
+   "title": "Restore only the pod template on rollout undo for StatefulSets and DaemonSets",
+   "brief": "`kubectl rollout undo` for StatefulSets and DaemonSets currently sends the whole ControllerRevision data as the patch, so extra fields (metadata labels/annotations, spec.replicas, minReadySeconds, PVC retention policy) get applied to the live object. Change this so only `spec.template` is ever applied.\n\nIn `pkg/polymorphichelpers`, add `getTemplatePatch(obj runtime.Object) ([]byte, error)`. It accepts a `*appsv1.ControllerRevision`, `*appsv1.DaemonSet` or `*appsv1.StatefulSet` and returns JSON of the form `{\"spec\":{\"template\":{...,\"$patch\":\"replace\"}}}` built from the object's `spec.template` only (for a revision, from its `Data.Raw`). Large integers in the template must not be rounded. If there is no pod template, return the error `revision N has no pod template` for a revision, with N the revision number. Other unsupported types should also return an error.\n\nChange `applyDaemonSetHistory(ds, patch []byte)` and `applyStatefulSetHistory(sts, patch []byte)` to take a patch rather than a revision. Remove `applyRevision`, `getDaemonSetPatch`, `getStatefulSetPatch` and the separate match helpers. Use one template-based comparison for the already-matches check.\n\nRollback, `--dry-run=client` and the history viewers (`ViewHistory`, `GetHistory`) must all use this patch. A revision without a pod template makes `Rollback` and `GetHistory` return `revision 1 has no pod template`. `ViewHistory` keeps its existing wrapped error, `unable to parse history web-1`. The skip message stays unchanged.",
+   "criteria": [
+    "Rollback on a StatefulSet or DaemonSet whose target revision data contains extra metadata or spec fields patches the API server with only the spec.template replace patch.",
+    "A revision with no spec.template makes Rollback (including client dry-run) fail with `revision 1 has no pod template`, and no patch is sent.",
+    "GetHistory for a revision without a pod template returns `revision 1 has no pod template`, and ViewHistory returns `unable to parse history web-1`.",
+    "getTemplatePatch(obj) output can be passed to applyDaemonSetHistory and applyStatefulSetHistory to reproduce the template of obj.",
+    "Large integers such as 9007199254740993 in the template survive the patch unchanged."
+   ],
+   "date": "2026-12-09",
+   "lines": 467,
+   "unnamed": []
+  },
+  {
+   "id": "k-48b7908",
+   "commit": "48b7908e51b6252a16bc0e8c295ce08932188e38",
+   "title": "Cache OpenAPI V3 client and resources for apply, diff and validation",
+   "brief": "Make kubectl reuse OpenAPI V3 data instead of re-fetching and re-parsing it. In the apply and diff commands, the OpenAPI V3 root held by ApplyOptions, Patcher, DiffOptions and InfoObject (field OpenAPIV3Root) must change from openapi3.Root to openapi3.RootAndResources, built with openapi3.NewRootAndResources(client) wherever openapi3.NewRoot was used.\n\nThe Patcher must use that cached root for client-side strategic merge patching. To decide whether a GVK supports strategic merge patch, it asks the root for the PATCH operation's consumed content types (GetConsumes with http.MethodPatch). It returns false with no error when the GVK or operation is not found, which are the openapi3.GroupVersionKindNotFoundError and openapi3.OperationNotFoundError types. It returns any other error, and otherwise reports whether application/strategic-merge-patch+json is among the consumed types. To build the patch, it gets the schema for the mapping's GVK (SchemaForGVK) and the group-version's schema list (SchemasForGV). If the GVK is not found, it returns a nil patch with no error so the caller can fall back. Other errors propagate.\n\nIn the cmdutil factory, OpenAPIV3Client() must create the memory-cached client once per Factory instance and return the same instance on later calls. Validator() must reuse that client and a single caching field-validation verifier across calls, instead of building new ones each time.\n\nExisting apply behaviour, including output, patch content types and retries, must stay unchanged.",
+   "criteria": [
+    "ApplyOptions.OpenAPIV3Root, Patcher.OpenAPIV3Root, DiffOptions.OpenAPIV3Root and InfoObject.OpenAPIV3Root have type openapi3.RootAndResources.",
+    "Calling the factory's OpenAPIV3Client() twice returns the same client instance, so the discovery client's OpenAPIV3() is only called once.",
+    "Repeated Validator() calls on one factory share one OpenAPI V3 client and one field-validation verifier.",
+    "gvkSupportsPatchOpenAPIV3 returns (false, nil) for GroupVersionKindNotFoundError or OperationNotFoundError, and true only when strategic-merge-patch+json is consumed.",
+    "Applying a ReplicationController with a fake OpenAPI V3 client still sends a strategic merge patch and prints the same output."
+   ],
+   "date": "2026-11-05",
+   "lines": 390,
+   "unnamed": [],
+   "excluded": "the real change does not build against its own go.mod (it needs a sibling module version that is not published)"
+  },
+  {
+   "id": "k-f3a5816",
+   "commit": "f3a5816333f684f756fed5d56e3b26ba77c34ec0",
+   "title": "Split api-resources flags from runtime options via APIResourceFlags",
+   "brief": "Refactor the `kubectl api-resources` command so CLI flag values are held in a separate type from the runtime options. In package `apiresources`, add an exported type `APIResourceFlags` that holds the flag-backed values (SortBy, APIGroup, Namespaced, Verbs, Cached, Categories), a `PrintFlags *PrintFlags` field, the RESTClientGetter and the IOStreams. Add `NewAPIResourceFlags(restClientGetter genericclioptions.RESTClientGetter, ioStreams genericiooptions.IOStreams) *APIResourceFlags`, which defaults Namespaced to true and creates default print flags. Add a method `(flags *APIResourceFlags) AddFlags(cmd *cobra.Command)` that registers the print flags plus the existing flags (api-group, namespaced, verbs, sort-by, cached, categories) with the same names, defaults and descriptions as today. Add `(flags *APIResourceFlags) ToOptions(cmd *cobra.Command, args []string) (*APIResourceOptions, error)`, which replaces the old `Complete` and `NewAPIResourceOptions`. It must fail with exactly `unexpected arguments: [foo]` (a plain error, not a usage error) when given positional args. It must also return printer-selection errors, such as an unknown output format. It must copy the flag values into a new options value, record whether api-group and namespaced were explicitly set, and set up the discovery client and printing. Printing must not panic when NoHeaders is nil. Update `NewCmdAPIResources` and the shell-completion helper `CompGetResourceList` to use the new types. Command behavior and output must stay unchanged.",
+   "criteria": [
+    "`NewAPIResourceFlags` returns flags with Namespaced true and non-nil PrintFlags, and `AddFlags` registers all the flags on a cobra command.",
+    "`ToOptions(cmd, []string{\"foo\"})` returns an error whose text is exactly `unexpected arguments: [foo]`.",
+    "`ToOptions` with output format \"foo\" returns an error starting with `unable to match a printer suitable for the output format \"foo\", allowed formats are:`.",
+    "Running the command built by `NewCmdAPIResources` produces the same table, wide, name, JSON and YAML output as before, including the cache invalidation counts.",
+    "The `NewAPIResourceOptions` and `Complete` APIs are removed, and `CompGetResourceList` compiles using the new flags type."
+   ],
+   "date": "2026-10-30",
+   "lines": 171,
+   "unnamed": []
+  },
+  {
+   "id": "k-3cdc040",
+   "commit": "3cdc040a9229d45d7888b698e73dfdc9e247dd6f",
+   "title": "kubectl: add describer for ResourcePoolStatusRequest",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2026-10-23",
+   "lines": 394
+  },
+  {
+   "id": "k-64d0189",
+   "commit": "64d018971d2c5d941e0ea4ab5ab6a73571e45e1f",
+   "title": "Verify fieldValidation support per list item in the param-verifying schema",
+   "brief": "When kubectl validates a manifest with a fieldValidation directive, the schema built by `NewParamVerifyingSchema` currently asks the verifier about the kind of the top-level object only. For a list (`v1` `List`, `ServiceList`, etc.) that kind never supports fieldValidation, so every list falls back to client-side validation, which downloads OpenAPI v2. Lists are split into items before being sent to the server, so the items' kinds should decide.\n\nChange `ValidateBytes` so that an object whose `items` field is an array is treated as a list and checked per item, recursively, so nested lists are checked by their leaf items. The list's own kind must not be passed to the verifier. A non-list object is still checked by its own kind. An empty list asks the verifier nothing and is treated as supported.\n\nIf any item is unsupported, the existing behaviour applies: Strict runs the wrapped client-side schema, and Warn skips it. Keep checking all items after an unsupported one. A different verifier error on a later item must be returned and not hidden by an earlier unsupported item. An item with no kind must produce an error containing \"kind not set\". Use the existing kind-extraction error handling.\n\nThrough the factory validator in Strict mode, a `List` of Pods and a `ServiceList` of Services must validate with no error and no OpenAPI v2 fallback.",
+   "criteria": [
+    "A v1 List containing a Pod and a Service, verified as supported, validates under Strict with the verifier asked about Pod and Service (not List) and the client-side schema never run.",
+    "A list with a supported item and an unsupported item runs client-side validation once under Strict and not at all under Warn.",
+    "With an unsupported item followed by an item whose verifier returns an error \"openapi v3 error\", ValidateBytes returns an error containing that text.",
+    "A list item lacking a kind returns an error containing \"kind not set\".",
+    "Nested lists are verified per leaf item, and an empty list causes no verifier calls and no client-side validation."
+   ],
+   "date": "2026-10-22",
+   "lines": 208,
+   "unnamed": []
+  },
+  {
+   "id": "k-ff89a06",
+   "commit": "ff89a06725ab18ba5fce0539e346fd0853058b58",
+   "title": "kuberc: switch to using v1 types",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2026-10-02",
+   "lines": 536
+  },
+  {
+   "id": "k-8fe8ae1",
+   "commit": "8fe8ae1fdb4ad783a62e970b4fb7a8e2054bddef",
+   "title": "Separate kubectl attach CLI flags from runtime options",
+   "brief": "Refactor the `attach` command in `pkg/cmd/attach` so that values gathered from command-line flags live in a new type, distinct from the runtime `AttachOptions`.\n\nAdd an exported struct `AttachFlags` holding `ContainerName string`, `Stdin bool`, `TTY bool`, `Quiet bool`, `DetachKeys string`, and an embedded `genericiooptions.IOStreams`. Add `NewAttachFlags(streams genericiooptions.IOStreams) *AttachFlags`, which returns flags with `DetachKeys` defaulting to the existing default detach sequence (\"ctrl-p,ctrl-q\") and the given streams.\n\nAdd `(*AttachFlags).AddFlags(cmd *cobra.Command)`, which registers on the command the pod-running-timeout flag, the container flag (`container`/`c`), and `stdin` (`i`), `tty` (`t`), `quiet` (`q`), and `detach-keys`, with the same names, shorthands and help text as today, bound to the AttachFlags fields.\n\nAdd `(*AttachFlags).ToOptions(f cmdutil.Factory, cmd *cobra.Command, args []string) (*AttachOptions, error)`, which builds a fully populated `*AttachOptions`. It resolves the namespace, pod-running timeout and REST config from the factory and command, and returns any of those errors unchanged. It copies the flag values and streams, sets the command name from `cmd.CommandPath()`, sets resources from args, and wires the default attach function, the default remote attach, the builder, the attachable-pod function and the REST client getter.\n\nRemove `NewAttachOptions` and `AttachOptions.Complete`. `NewCmdAttach` must use the new flags type and ToOptions, then Validate and Run.",
+   "criteria": [
+    "`NewAttachFlags` returns flags whose DetachKeys equals \"ctrl-p,ctrl-q\" and which carry the supplied IOStreams.",
+    "After `AddFlags` on a bare cobra command, setting `container`, `stdin` and `tty` via `cmd.Flags().Set` succeeds and the values appear in the result of `ToOptions`.",
+    "`ToOptions` returns an AttachOptions with Resources equal to args, Namespace from the factory, and non-nil Attach, AttachFunc, Config and AttachablePodFn.",
+    "`ToOptions` returns the original error unchanged when the pod-running-timeout flag cannot be read, without wrapping it as a usage error.",
+    "`NewAttachOptions` and `Complete` no longer exist, and the package compiles with `NewCmdAttach` using the new flow."
+   ],
+   "date": "2026-10-07",
+   "lines": 174,
+   "unnamed": []
+  },
+  {
+   "id": "k-32845fc",
+   "commit": "32845fc8fdcae765fa75db7a3c9d3115d7e09def",
+   "title": "Add shell auto-completion for kubectl explain resources and fields",
+   "brief": "Add tab completion to `kubectl explain`. In package `explain` (pkg/cmd/explain), add `resourceFieldCompletionFunc(restClientGetter genericclioptions.RESTClientGetter, apiVersion func() string) completion.CompletionFunc` and wire it as the explain command's ValidArgsFunction, with apiVersion returning the value of the `--api-version` flag at completion time. In pkg/util/completion, export a type `CompletionFunc func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective)`. Also export the existing resource-listing helper as `CompGetResourceList(restClientGetter, cmd, toComplete string, verbs ...string) []string`. It filters by the given verbs, and with no verbs it returns every resource. Existing callers must still filter on \"get\".\n\nBehaviour: with a prior argument already present, or \"..\" in the input, return nothing with NoFileComp. With no dot, offer resource names each suffixed with \".\" and the directive NoFileComp|NoSpace. With a dot, parse everything before the last dot as resource[.group][.fields] the way explain's Run does. Read the OpenAPI v3 schema for the resolved kind and offer matching child fields sorted, with expandable ones (objects, arrays of objects, following $ref and single-element allOf) ending in \".\" and listed before leaves. Maps and primitives are leaves and cannot be expanded. Without `--api-version`, also offer group-qualified resource names (e.g. \"deployments.apps.\") once each. With `--api-version`, don't offer them, use that group/version for the schema, and return nothing for unserved or malformed versions. Add NoSpace only when some completion is expandable.",
+   "criteria": [
+    "Completing \"pods.spec.con\" returns exactly [\"pods.spec.containers.\"] with NoFileComp|NoSpace.",
+    "Completing \"pods.metadata.name.\" and \"pods.spec.nodeSelector.\" return an empty list with NoFileComp.",
+    "With apiVersion \"autoscaling/v1\", \"horizontalpodautoscalers.spec.t\" returns only \"horizontalpodautoscalers.spec.targetCPUUtilizationPercentage\".",
+    "With apiVersion \"apps/v1\", \"deployments.app\" returns nothing, and a malformed version like \"a/b/c\" returns nothing.",
+    "\"horizontalpodautoscalers.a\" returns [\"horizontalpodautoscalers.apiVersion\", \"horizontalpodautoscalers.autoscaling.\"] with NoSpace."
+   ],
+   "date": "2026-09-18",
+   "lines": 575,
+   "unnamed": []
+  },
+  {
+   "id": "k-2f029a2",
+   "commit": "2f029a25cf7a23208968bbc3a06648bcb9f276eb",
+   "title": "Split kubectl label options into LabelFlags and LabelOptions with ToOptions conversion",
+   "brief": "Refactor the `kubectl label` command in pkg/cmd/label/label.go so that CLI flag state is separated from runtime options, following the pattern used by other kubectl commands. Add an exported `LabelFlags` struct holding the raw flag values: the embedded `resource.FilenameOptions`, `RecordFlags`, `PrintFlags`, and exported fields `Overwrite`, `List`, `Local`, `All`, `AllNamespaces` (bools), `ResourceVersion`, `Selector`, `FieldSelector`, `FieldManager` (strings), plus embedded `genericiooptions.IOStreams`. Add `NewLabelFlags(ioStreams genericiooptions.IOStreams) *LabelFlags`, which replaces `NewLabelOptions` and initialises RecordFlags and PrintFlags (with the \"labeled\" operation and the scheme type setter). Add `(*LabelFlags).AddFlags(cmd *cobra.Command)`, which registers all existing flags with unchanged names, shorthands, defaults and descriptions. Add `(*LabelFlags).ToOptions(f cmdutil.Factory, cmd *cobra.Command, args []string) (*LabelOptions, error)`, which replaces `LabelOptions.Complete`. It copies the flag values into the unexported fields of `LabelOptions`, then does the same argument parsing, validation and setup as before and returns the same errors. These include the `--list and --output may not be specified together` error. `NewCmdLabel` must use the flags and ToOptions, then call Validate and RunLabel on the result. Command behaviour, output and error messages must not change. `LabelOptions` keeps its unexported fields (`overwrite`, `local`, `all`, `resourceVersion`, and so on), which tests may set after ToOptions returns.",
+   "criteria": [
+    "NewLabelFlags returns a *LabelFlags whose Overwrite and List fields can be set directly, and flags.ToOptions(f, cmd, args) returns a *LabelOptions and an error.",
+    "Setting flags.Overwrite = true before ToOptions makes RunLabel overwrite an existing label without error.",
+    "Setting flags.List = true with label-update args makes Validate or RunLabel fail with an error containing \"cannot modify labels when --list is specified\".",
+    "ToOptions returns the existing argument errors, such as \"one or more resources must be specified\" and \"at least one label update is required\".",
+    "NewCmdLabel still registers all original flags, and label output such as \"pod/foo labeled\" is unchanged."
+   ],
+   "date": "2026-09-12",
+   "lines": 169,
+   "unnamed": []
+  },
+  {
+   "id": "k-c4f9919",
+   "commit": "c4f9919dcbb0b8cb6346051496ee7b9b2df4038e",
+   "title": "Split kubectl exec CLI flags from runtime options via ExecFlags",
+   "brief": "Refactor the kubectl exec command so that the values gathered from command-line flags live in a new exported type, separate from the runtime ExecOptions. Add `ExecFlags` in `pkg/cmd/exec`, holding an embedded `resource.FilenameOptions`, the fields `ContainerName string`, `Stdin bool`, `TTY bool`, `Quiet bool`, and an embedded `genericiooptions.IOStreams`. Add `NewExecFlags(streams genericiooptions.IOStreams) *ExecFlags`, returning flags with the streams set. Add a method `(*ExecFlags) AddFlags(cmd *cobra.Command)` that registers all of exec's existing flags (pod-running timeout, filename flag, container, `--stdin/-i`, `--tty/-t`, `--quiet/-q`) with unchanged names, shorthands and descriptions. Replace `ExecOptions.Complete` with `(*ExecFlags) ToOptions(f cmdutil.Factory, cmd *cobra.Command, argsIn []string, argsLenAtDash int) (*ExecOptions, error)`. It builds a new ExecOptions: it copies the flag values (container, stdin, TTY, quiet, streams, filename options) into it, sets the default remote executor, and performs the same argument parsing and factory-based setup that Complete did (namespace, pod resolution function, timeout, builder, REST config, pod client). The legacy-syntax error `exec [POD] [COMMAND] is not supported anymore. Use exec [POD] -- [COMMAND] instead` should now be returned as a plain error. `NewCmdExec` should use these pieces, run ToOptions, then Validate, then Run, and keep the container flag completion registered. Behavior seen by users must not change.",
+   "criteria": [
+    "`ExecFlags` exists with fields ContainerName, Stdin, TTY, Quiet, FilenameOptions and IOStreams, and `NewExecFlags` returns one with the given streams.",
+    "`flags.ToOptions(f, cmd, args, argsLenAtDash)` returns an *ExecOptions carrying the flag's ContainerName and Command parsed from the args after the dash.",
+    "`ToOptions` returns an error for invalid argument forms, such as `[]string{\"foo\",\"cmd\"}` with argsLenAtDash -1, or more than one arg before the dash.",
+    "The `ExecOptions` returned by ToOptions can have Executor replaced and Run called, and the exec request includes `container=bar` when ContainerName is \"bar\".",
+    "`NewCmdExec` still registers the stdin, tty, quiet, container and filename flags and the package compiles with `Complete` removed."
+   ],
+   "date": "2026-09-09",
+   "lines": 151,
+   "unnamed": []
+  },
+  {
+   "id": "k-2174d21",
+   "commit": "2174d21015f962a21ebdfb9be9c5782cee1dd850",
+   "title": "Split kubectl top node/pod into Flags and Options with ToOptions conversion",
+   "brief": "Refactor `kubectl top node` and `kubectl top pod` so CLI flag values are held separately from runtime options, following the pattern used by other kubectl commands.\n\nIn package `top`, add exported types `TopNodeFlags` and `TopPodFlags`. Each holds the flag-backed fields (node: Selector, SortBy, NoHeaders, UseProtocolBuffers, ShowCapacity, ShowSwap; pod: LabelSelector, FieldSelector, SortBy, AllNamespaces, PrintContainers, NoHeaders, UseProtocolBuffers, Sum, ShowSwap) and embeds `genericiooptions.IOStreams`. Add constructors `NewTopNodeFlags(streams)` and `NewTopPodFlags(streams)` that default UseProtocolBuffers to true. Add `AddFlags(cmd *cobra.Command)` on both, registering the existing flags unchanged.\n\nAdd `ToOptions(f cmdutil.Factory, args []string)` on each flags type, returning `(*TopNodeOptions, error)` or `(*TopPodOptions, error)`. It copies the flag values and IOStreams into the options, takes at most one positional arg as ResourceName, builds the clients, metrics client, namespace (pod) and printer, and returns an error `unexpected arguments: [...]` (the extra args, formatted with %v) if more than one arg is given. The options structs no longer carry UseProtocolBuffers, and the old `Complete` methods go away.\n\nChange `NewCmdTopNode` and `NewCmdTopPod` to take only `(f, streams)` and update `NewCmdTop` accordingly. Validate and the Run methods keep working on the options.",
+   "criteria": [
+    "TopNodeFlags and TopPodFlags exist with the listed fields, and ToOptions on each returns a populated options struct whose Validate and RunTopNode/RunTopPod work with a test factory.",
+    "NewCmdTopNode and NewCmdTopPod accept exactly (factory, streams) and NewCmdTop still registers both subcommands.",
+    "Passing more than one positional arg to ToOptions returns an error with text 'unexpected arguments: [<extra args>]'.",
+    "NewTopNodeFlags and NewTopPodFlags return flags with UseProtocolBuffers true and the given IOStreams.",
+    "The commands keep the same flag names, shorthands and descriptions as before."
+   ],
+   "date": "2026-09-07",
+   "lines": 219,
+   "unnamed": []
+  },
+  {
+   "id": "k-3800be7",
+   "commit": "3800be7e86c94c62718c937be21da365fbfaa058",
+   "title": "Make kubectl cp path relativity check handle Windows backslash paths",
+   "brief": "The kubectl cp helpers in pkg/cmd/cp/filespec.go mishandle Windows-style paths that use backslashes. Update them so backslash-separated paths behave the same as their forward-slash equivalents.\n\nThe function isRelative(base, target localPath) bool (tests call it as isRelative(newLocalPath(base), newLocalPath(input))) must return whether target lies within base. Before comparing, it should ignore any trailing slash on each path and treat backslashes as forward slashes. For example, base `..\\` with target `..\\foo\\bar` is relative, but target `..\\..\\foo\\bar`, `..\\..\\` or `..\\..` is not. Base `\\` with `\\tmp\\one\\two\\..\\..\\foo\\bar` is relative. Base `\\a` with `\\a\\b\\c` is relative, and base `\\f` with `\\a\\b\\c` is not. Root `\\` against `\\` is relative. A target with filenames starting with dots, such as `..\\...foo` or `\\tmp\\one\\two\\..\\..\\foo\\..bar`, must still be relative to its base. A mixed case, base `/f` with target `\\a\\b\\c`, is not relative. Existing forward-slash behaviour must be unchanged.\n\nThe helper stripPathShortcuts must also strip repeated leading `..\\` prefixes, as it already does for `../`. It must also drop a single leading backslash, as it already does for a leading forward slash.",
+   "criteria": [
+    "isRelative returns true for base `..\\` and target `..\\foo\\bar`, and false for target `..\\..\\foo\\bar`.",
+    "isRelative returns true for base `\\a` and target `\\a\\b\\c`, and false for base `\\f` with the same target.",
+    "isRelative returns true for base `\\` and target `\\`, and for base `\\` and target `\\tmp\\one\\two\\..\\..\\foo\\bar`.",
+    "isRelative returns false for base `..\\` with target `..\\..` or `..\\..\\`, and false for base `/f` with target `\\a\\b\\c`.",
+    "All existing forward-slash cases, such as base `../` with target `../...foo`, still give the same results."
+   ],
+   "date": "2026-08-12",
+   "lines": 189,
+   "unnamed": []
+  },
+  {
+   "id": "k-654452c",
+   "commit": "654452cd4f9a3010d3d647be6ceb0215a4db83ae",
+   "title": "Fix kubectl top pod --sum alignment when --no-headers is used",
+   "brief": "`PrintPodMetrics` in `pkg/metricsutil/metrics_printer.go` prints a summary (totals) line when `sum` is true. The summary line is positioned using a `columnWidth` value that counts the pod metric columns plus the optional leading columns: one extra for the namespace column when `withNamespace` is true, and one extra for the container/pod column when `printContainers` is true. Currently those optional columns are only counted while printing the header row, so when `noHeaders` is true the count is too small and the underscore separator row and totals row are shifted too far left, not lining up with the CPU and memory data columns.\n\nFix this so the column count is computed independently of whether headers are printed. The summary output with `noHeaders` must line up exactly as it does with headers: blank cells for each leading column (the namespace, pod name and container columns that are present), followed by a `________` separator under each metric column, then the summed values on the next line. Output with headers, and without `sum`, must stay unchanged. No new public API is needed; the signature of `PrintPodMetrics(metrics, printContainers, withNamespace, noHeaders, sortBy, sum)` stays the same.",
+   "criteria": [
+    "With noHeaders and sum on two pods, the separator and totals lines are indented to sit under the CPU and memory columns.",
+    "With withNamespace, noHeaders and sum, the separator and totals lines are indented past both the namespace and pod name columns.",
+    "With printContainers, noHeaders and sum, the separator and totals lines are indented past the pod and container columns.",
+    "With withNamespace, printContainers, noHeaders and sum, the separator and totals lines are indented past all three leading columns.",
+    "Output with headers enabled, and output without sum, is unchanged."
+   ],
+   "date": "2026-07-23",
+   "lines": 164,
+   "unnamed": []
+  },
+  {
+   "id": "k-1beb6c1",
+   "commit": "1beb6c1de5fc9634179ba18ff26289d644eeb0b7",
+   "title": "Make kubectl debug sysadmin profile Windows-aware for node debugging",
+   "brief": "When `kubectl debug node/...` is run with the sysadmin profile, the node's `kubernetes.io/os` label (corev1.LabelOSStable) must decide how the debug pod is built. If the label equals \"windows\", the pod must be configured as a Windows Host Process Container instead of using Linux privileged mode. Specifically: set the pod's OS to Windows (`Spec.OS = &corev1.PodOS{Name: corev1.Windows}`). Set pod-level `SecurityContext.WindowsOptions.HostProcess` to true. Set pod-level `WindowsOptions.RunAsUserName` to `NT AUTHORITY\\SYSTEM`. Also set the debug container's own `SecurityContext.WindowsOptions.RunAsUserName` to `NT AUTHORITY\\SYSTEM`, so a value supplied through the existing `--custom` profile overrides it for the container. Enable `HostNetwork`. Clear any Linux security context on the debug container (so no `Privileged`). Do not set HostPID or HostIPC, and do not add the `/host` volume or its mount. Pod fields otherwise stay as for node debugging (NodeName, RestartPolicy Never, the toleration, the managed-by label). Nodes without the Windows label, including nodes with no labels, must behave exactly as before: host namespaces enabled, root partition mounted, privileged container. Other profiles are unaffected. In the custom-profile case, the container-level RunAsUserName from the custom profile (for example `NT AUTHORITY\\NetworkService`) must appear in the final container, while the pod-level value stays `NT AUTHORITY\\SYSTEM`.",
+   "criteria": [
+    "Sysadmin profile on a node labelled kubernetes.io/os=windows yields a pod with Spec.OS Windows, pod WindowsOptions.HostProcess=true, and pod RunAsUserName `NT AUTHORITY\\SYSTEM`.",
+    "On a Windows node the pod has HostNetwork true, HostPID and HostIPC false, no volumes, no volume mounts, and no Privileged or other Linux security context on the container.",
+    "The container's WindowsOptions.RunAsUserName defaults to `NT AUTHORITY\\SYSTEM` and is replaced by a value from a custom profile, such as `NT AUTHORITY\\NetworkService`.",
+    "Sysadmin profile on a node without the Windows OS label produces the same pod as before (host namespaces, /host mount, privileged)."
+   ],
+   "date": "2026-03-31",
+   "lines": 198,
+   "unnamed": []
+  },
+  {
+   "id": "k-496606b",
+   "commit": "496606b16bbb8d7f5283cb62a54fb2882d06e895",
+   "title": "Fall back to container-level QoS when pod-level resources are empty",
+   "brief": "Pod QoS classification in `pkg/util/qos` (`GetPodQOS` / `ComputePodQOS`) currently treats any non-nil `pod.Spec.Resources` as pod-level resources and computes QoS from it alone. This is wrong when the pod-level resources object is present but empty. Examples are `&ResourceRequirements{}`, or one with empty non-nil `Requests` and `Limits` lists. In those cases the pod-level resources are effectively unset. QoS must then be computed from the containers' requests and limits, the same as when `Spec.Resources` is nil. For instance, an empty pod-level resources object with a single container that has equal CPU and memory requests and limits must classify as Guaranteed.\n\nWhen pod-level resources do contain entries, QoS must still come only from them and ignore the containers. This includes entries with explicit zero quantities. A pod with pod-level CPU and memory requests and limits all set to \"0\" and a fully specified Guaranteed container must classify as BestEffort. Pod-level Guaranteed, Burstable and hugepages cases must keep their current results. Use the repository's existing component-helpers resource helper that decides whether pod-level resources are set. Do not add new exported API.",
+   "criteria": [
+    "A pod with `Spec.Resources` set to an empty `&ResourceRequirements{}` and a Guaranteed container is classified Guaranteed.",
+    "A pod with `Spec.Resources` holding empty non-nil Requests and Limits lists and a Guaranteed container is classified Guaranteed.",
+    "A pod with pod-level CPU and memory requests and limits all \"0\" and a Guaranteed container is classified BestEffort.",
+    "Pod-level resources with real requests and limits still determine QoS (Guaranteed, Burstable, and hugepages cases) regardless of container settings."
+   ],
+   "date": "2026-02-20",
+   "lines": 291,
+   "unnamed": []
+  },
+  {
+   "id": "k-2f435ab",
+   "commit": "2f435ab38559c7d932be71f19ae7416d3105cc77",
+   "title": "Add --max-depth flag to kubectl explain",
+   "brief": "Add a `--max-depth` integer flag to `kubectl explain` that caps how deep `--recursive` output goes. 0 (the default) means no limit.\n\nCLI: `ExplainFlags` gets a `MaxDepth int` field, registered as `--max-depth`, and `ExplainOptions` gets a matching `MaxDepth` field that `ToOptions` copies. `Validate()` must return exactly `--max-depth requires --recursive` when MaxDepth > 0 and Recursive is false, and exactly `--max-depth must be non-negative` when MaxDepth < 0. Recursive with a positive depth is valid.\n\nOpenAPI v2 path: `explain.PrintModelDescription(fieldsPath, w, schema, gvk, recursive, maxDepth int)` takes the new trailing `maxDepth` parameter. The internal `fieldsPrinterBuilder` gets a `MaxDepth` field. Depth 1 prints only the top-level fields, each with its type line and no children. Depth 2 also prints the children of those fields, and so on. Output with a depth larger than the schema, or 0, is the same as unlimited. Existing cycle detection must still apply.\n\nOpenAPI v3 path: the new `maxDepth int` parameter goes immediately before `outputFormat` in `v2.PrintModelDescription` and `printModelDescriptionWithGenerator`. In `Generator.Render` it goes immediately before `writer`. `TemplateContext` gets a `MaxDepth int` field, populated from it, so the plaintext template can limit recursive rendering to the same depth semantics. Nested fields beyond the limit must not be rendered.\n\nUpdate the `--recursive` help text, and add an example for the new flag.",
+   "criteria": [
+    "Validate() returns exactly \"--max-depth requires --recursive\" for MaxDepth=2 without Recursive, and \"--max-depth must be non-negative\" for MaxDepth=-1.",
+    "The v2 PrintModelDescription with recursive=true and maxDepth=1 prints only top-level fields, and maxDepth=2 prints one nested level. maxDepth 0 or 100 on a shallow schema gives the full output.",
+    "The signatures PrintModelDescription (both packages), printModelDescriptionWithGenerator and Generator.Render accept the new maxDepth argument in the stated positions, and TemplateContext has a MaxDepth field.",
+    "Rendering the plaintext v3 template with Recursive=true and MaxDepth=N omits fields nested deeper than N levels, and MaxDepth=0 renders all levels."
+   ],
+   "date": "2026-07-09",
+   "lines": 540,
+   "unnamed": [],
+   "excluded": "one of 29 tests fails on the real change itself"
+  },
+  {
+   "id": "k-c61e109",
+   "commit": "c61e10971ec8816750b62ceadda3e474a3e923e3",
+   "title": "Refactor annotate to remove factory dependency",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2026-07-09",
+   "lines": 643
+  },
+  {
+   "id": "k-0814ca5",
+   "commit": "0814ca5bc26126fb6275f85292945ad4af43c373",
+   "title": "Apply kubectl top pod field selectors by filtering against the pod list",
+   "brief": "Currently `kubectl top pod --field-selector` passes the field selector straight to the Metrics API list call, but PodMetrics objects don't carry pod fields such as `spec.nodeName`, so the selector doesn't filter correctly. Change `kubectl top pod` so that the metrics list request sends only the label selector (and no field selector). When a field selector is set (`TopPodOptions.FieldSelector` non-empty) and the metrics list is non-empty, list pods through the core pod client using the same namespace scope (all namespaces if `--all-namespaces`, otherwise the configured namespace), the label selector, and the field selector. Then keep only the pod metrics whose namespace and name match a pod returned by that query, and print only those. Metrics for pods not matched must not appear in the output. Behaviour without a field selector is unchanged, including the existing \"No resources found\" messages when no metrics remain. If the pod list call returns an error, return that error from `RunTopPod`. The internal helper `getMetricsFromMetricsAPI` should no longer accept a field selector parameter; its signature becomes (metricsClient, namespace, resourceName, allNamespaces, labelSelector).",
+   "criteria": [
+    "With FieldSelector \"spec.nodeName=node-a\" and a pod list returning only pod1, RunTopPod output contains pod1 and not pod2 or pod3, even though the metrics client returns all three.",
+    "The metrics list call is made with only a label selector; the field selector is applied via a pod list request to the pods endpoint of the target namespace.",
+    "Matching of metrics to pods uses both namespace and name.",
+    "Without a field selector, no pod list request is made when metrics are present and output is unchanged.",
+    "An error from the pod list request during field selector filtering is returned from RunTopPod."
+   ],
+   "date": "2026-05-22",
+   "lines": 160,
+   "unnamed": []
+  },
+  {
+   "id": "k-cce0d1a",
+   "commit": "cce0d1aef01c0c95867a7d2a3006fe6e9fcb3318",
+   "title": "Add credentialplugin section to `kubectl kuberc set`",
+   "brief": "Extend the `kubectl kuberc set` command (package `kuberc` in pkg/cmd/kuberc/set.go) so `--section` also accepts `credentialplugin`, which sets the credential plugin policy and allowlist in the kuberc Preference.\n\nAdd a constant `sectionCredentialPlugin = \"credentialplugin\"`. Add fields to `SetOptions`: `PluginPolicy string` (flag `--policy`) and `AllowlistEntries []string` (repeatable flag `--allowlist-entry`). `--command` must no longer be a required cobra flag; instead `Validate()` requires it for the `defaults` and `aliases` sections only, returning `--command is required when --section=aliases or --section=defaults`. Update the `--section` validation message to list all three sections.\n\nFor `credentialplugin`: `--policy` is required and must be `AllowAll`, `DenyAll` or `Allowlist` (the v1beta1 `CredentialPluginPolicy` values). `--allowlist-entry` is rejected with AllowAll/DenyAll and required with Allowlist. Entries have the form `command=value`; a single flag value may hold several comma-separated pairs. Errors, collected together, arise for: a pair with no `=`, field `name` (deprecated, use `command`), any other unknown field, and an empty or whitespace-only value. `Run()` must also enforce these rules itself (empty policy, invalid policy, entries with a non-Allowlist policy, bad entries) and return errors without writing the file. On success it writes `CredentialPluginPolicy`, and for Allowlist the `CredentialPluginAllowlist` entries with `Command` set, then prints the usual \"Updated\" message. Add help text and an example for the new section.",
+   "criteria": [
+    "`Run()` with Section credentialplugin and policy AllowAll or DenyAll writes that policy to the kuberc file and prints output containing \"Updated\".",
+    "`Run()` with policy Allowlist and entries `command=foobar` and `command=barbaz` writes allowlist entries with those commands, in order.",
+    "A single entry `command=foo,command=bar` yields two allowlist entries, foo and bar.",
+    "Empty policy, an unknown policy, Allowlist with no entries, AllowAll/DenyAll with entries, `name=foo`, `calvinball=asdf`, `command:foo` and `command=` each cause an error from `Validate()` or `Run()`.",
+    "`Validate()` for section defaults or aliases with empty Command returns an error, and `--command` is not a required cobra flag."
+   ],
+   "date": "2026-03-12",
+   "lines": 487,
+   "unnamed": []
+  },
+  {
+   "id": "k-ad4e765",
+   "commit": "ad4e7654eaf8dc7d684fefbe7e4d0884ce5695ad",
+   "title": "Remove deprecated PodRequestsAndLimits from kubectl/pkg/util/resource (#137442)",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2026-03-09",
+   "lines": 247
+  },
+  {
+   "id": "k-b902e43",
+   "commit": "b902e438921ff4ce95a6f4daa0377b5fb713f777",
+   "title": "Skip events for multi-object kubectl describe unless --show-events is set",
+   "brief": "Change `kubectl describe` so events are not shown by default when more than one object is described, while single-object describe keeps showing events. If the user explicitly passes `--show-events` (true or false), that value always wins. Detecting an explicit setting needs a new boolean field `ShowEventsExplicitlySet` on both `DescribeFlags` and `DescribeOptions`, set from the flag and carried over by `ToOptions`.\n\nIn `Run()`, after the objects are fetched, set `DescriberSettings.ShowEvents` to false when the user did not explicitly set the flag and either more than one object was returned or the fetch returned an error. That includes partial results where some named objects fail and fewer than two succeed. Mixed resource types such as `pods,services` count toward the total. Describer failures after fetching must not turn events back on.\n\nThe prefix-match fallback (`describe TYPE NAME_PREFIX`, reached through `DescribeMatchingResources()`) must also default events off, even when only one object matches, unless the flag was explicitly set. If nothing matches, the original not-found error is still returned. Do not mutate shared settings in a way that leaks between calls. Use a copy of the settings.\n\nUpdate the `--show-events` flag description to exactly: \"If true, display events related to the described object. Defaults to true for a single object, false for multiple objects and prefix matching.\"",
+   "criteria": [
+    "Describing a list that returns two or more pods without --show-events passes ShowEvents=false to the describer.",
+    "Describing one pod, either from a list of one or by exact name, passes ShowEvents=true.",
+    "Explicit --show-events=true or --show-events=false is respected for multiple objects and for prefix matches.",
+    "With `describe pods foo` where foo is not found and prefix matching finds one or more matches, the describer receives ShowEvents=false. With no matches, the original error is reported.",
+    "The --show-events flag help text matches the given string exactly."
+   ],
+   "date": "2026-02-20",
+   "lines": 445,
+   "unnamed": []
+  },
+  {
+   "id": "k-c236e6d",
+   "commit": "c236e6d598330d9cf989bbe6d8c743bb94d765a2",
+   "title": "kubectl wait: support multiple --for conditions",
+   "brief": "Make `kubectl wait` accept `--for` more than once, so several conditions can be combined. The `--for` flag becomes repeatable (a string array), and conditions are AND'ed and evaluated sequentially. If `create` is among them, it is always waited for first.\n\nIn `pkg/cmd/wait`, `WaitFlags.ForCondition` and `WaitOptions.ForCondition` become `[]string`. `WaitOptions.ConditionFn` becomes `[]ConditionFunc`. Update `kubectl delete` so its wait options use a one-element slice containing `cmdwait.IsDeleted`.\n\nThe parser is renamed `conditionFuncsFor(conditions []string, errOut io.Writer) ([]ConditionFunc, error)`. It returns one ConditionFunc per `--for` value, in order. Each value is parsed as before: `delete`, `create`, `condition=...` or `jsonpath=...`, with `create` and `delete` matched case-insensitively. An unrecognized value must return the error `unrecognized condition: %q` with the offending value. Errors from jsonpath parsing, such as `jsonpath expression cannot be empty`, still propagate. If no conditions are passed, for example an empty or nil slice, it must also return an error of the form `unrecognized condition: %q`, formatted with the slice. That way a missing `--for` is an error.\n\n`RunWaitContext` must treat `create` and `delete` as present if any entry in `ForCondition` matches case-insensitively. It must run every ConditionFn against each resource in order. It stops at the first one that fails and returns its error.\n\nUpdate the flag help to say multiple conditions are AND'ed sequentially, and add examples to the command help.",
+   "criteria": [
+    "`--for` can be given multiple times and the values are stored in order as a []string.",
+    "conditionFuncsFor returns one ConditionFunc per value, and returns an error `unrecognized condition: \"<value>\"` for an invalid value.",
+    "conditionFuncsFor returns an error when given no conditions.",
+    "RunWaitContext with ConditionFn []ConditionFunc and ForCondition []string{\"create\"} or {\"delete\"} keeps the existing create and delete behavior.",
+    "When several ConditionFns are configured, all must succeed for RunWaitContext to return nil, and the first failure's error is returned."
+   ],
+   "date": "2026-03-04",
+   "lines": 361,
+   "unnamed": []
+  },
+  {
+   "id": "k-767a911",
+   "commit": "767a91111a37cadb30c56eb46c30db6927d440a9",
+   "title": "Show node-exclusive DRA ResourceSlices in `kubectl describe node`",
+   "brief": "Extend `kubectl describe node` to show DRA ResourceSlices that belong exclusively to the node. In `pkg/describe/describe.go`, `NodeDescriber.Describe` must list ResourceSlices via the `resource.k8s.io/v1` client, filtering server-side with the `spec.nodeName` field selector (`resourcev1.ResourceSliceSelectorNodeName` set to the node's name), not by listing all slices. If the list call fails, ignore the error and describe the node without the section.\n\nThe unexported `describeNode` gains a new final parameter, `resourceSlices []resourcev1.ResourceSlice`, so its signature becomes `describeNode(node, nodeNonTerminatedPodsList, events, canViewPods, ld, resourceSlices)`. Add a helper `describeNodeResourceSlices(w PrefixWriter, resourceSlices []resourcev1.ResourceSlice)`. When the slice list is non-empty, `describeNode` calls it, and the output appears after the Allocatable section and before \"System Info:\". When the list is empty, print nothing.\n\nThe helper groups slices by driver and pool name (`Spec.Driver`, `Spec.Pool.Name`). It writes a header line \"Node-Local ResourceSlices:\" at LEVEL_0. At LEVEL_1 it writes the tab-separated columns \"Driver\\tPool\\tSlices\\tDevices\", then the underline row \"------\\t----\\t------\\t-------\". Each pool then gets one row with the driver, the pool, the slice count and the total device count (the sum of `len(Spec.Devices)`). Rows are sorted by the key \"driver/pool\". Show at most 10 pools. If there are more, add a final LEVEL_1 line \"...and N more pools\", where N is the number of pools not shown.",
+   "criteria": [
+    "`describeNode` accepts a trailing `resourceSlices []resourcev1.ResourceSlice` argument, and `describeNodeResourceSlices(w PrefixWriter, slices)` exists with that signature.",
+    "With slices present, the node description contains \"Node-Local ResourceSlices:\", then the header and underline rows, then one row per driver/pool with slice count and summed device count, sorted by \"driver/pool\".",
+    "With more than 10 distinct driver/pool combinations, only the first 10 sorted rows are printed, followed by \"...and N more pools\" with the correct N.",
+    "With no resource slices, the output has no \"ResourceSlices\" section.",
+    "`NodeDescriber.Describe` lists slices with the field selector `spec.nodeName=<node name>`, and an error from that call does not make Describe fail."
+   ],
+   "date": "2026-02-04",
+   "lines": 219,
+   "unnamed": []
+  },
+  {
+   "id": "k-d9dc040",
+   "commit": "d9dc040ca9b03865699cbfaaa666117c16615b43",
+   "title": "Retry log streaming with --follow while a pod's containers are still initializing",
+   "brief": "When `kubectl logs` runs with Follow enabled and a container is not ready yet (for example the pod is still starting and the log request returns an API error such as BadRequest \"container ... is waiting to start: ContainerCreating\"), the command currently fails immediately. Change the log-consuming logic in pkg/cmd/logs/logs.go so that, when `Follow` is true, a failed `ConsumeRequestFn` call is retried about once per second until it succeeds or `GetPodTimeout` elapses. On each failed attempt, write the error text followed by a newline to `ErrOut`. If the error is an API status error, keep retrying. For any other error, stop and return it immediately. When the timeout expires, the returned error must contain \"context deadline exceeded\". If `IgnoreLogErrors` is set, a failed attempt must not be retried. Write `error: <message>\\n` to the output stream instead and treat that stream as finished. When `Follow` is false, make a single attempt with no retry. A failure is returned, unless `IgnoreLogErrors` is set. In that case, write `error: <message>\\n` to the output and return nil. The behaviour must be the same for the sequential and parallel (multiple-stream) paths. In the parallel path, a returned error is propagated to the caller.",
+   "criteria": [
+    "With Follow set, a request that first fails with an API BadRequest error and then succeeds ends with the log content in the output and no error returned.",
+    "With Follow set and a request that always fails with an API error, the run returns an error containing \"context deadline exceeded\" once GetPodTimeout elapses.",
+    "With Follow set, a non-API error from ConsumeRequestFn (e.g. \"Error from the ConsumeRequestFn\") is returned without retrying.",
+    "With IgnoreLogErrors set, a failing stream writes \"error: <message>\\n\" to the output and the other streams' logs are still printed, with or without Follow.",
+    "Without Follow, a failing request returns its error after a single attempt."
+   ],
+   "date": "2026-01-22",
+   "lines": 228,
+   "unnamed": []
+  },
+  {
+   "id": "k-8bbd0b0",
+   "commit": "8bbd0b01da01ec017d8a9bcd7419fcaa4aa81aca",
+   "title": "kuberc set --overwrite should preserve fields the user did not specify",
+   "brief": "Currently, running the `kubectl alpha kuberc set` command with `--overwrite` on an existing entry replaces the whole entry. Any field the user did not pass on the command line is wiped. Change this in the logic behind `SetOptions.Run()` in `pkg/cmd/kuberc/set.go`, so that overwriting keeps existing values for fields that were not specified.\n\nFor the `defaults` section: if overwriting an existing command's defaults and no options are given (empty `Options`), keep the existing options. If options are given, they fully replace the existing options. Do not merge them.\n\nFor the `aliases` section: when overwriting an existing alias, handle `Options`, `PrependArgs` and `AppendArgs` independently. Each one that is empty keeps the alias's existing value. Each one that is non-empty fully replaces the existing value. For example, supplying only new `PrependArgs` and `Options` keeps the old `AppendArgs`.\n\nBehavior without `--overwrite` is unchanged. Setting an entry that already exists still returns the existing errors, and creating new entries works as before. The success output still contains \"Updated\".",
+   "criteria": [
+    "Overwriting an existing defaults entry with no options leaves its existing options unchanged.",
+    "Overwriting an existing defaults or alias entry with one or more options replaces all of the old options with only the new ones.",
+    "Overwriting an existing alias with empty PrependArgs keeps the existing prependArgs, and likewise for empty AppendArgs and empty Options.",
+    "Overwriting an alias with some fields given and others empty updates only the given fields and preserves the rest.",
+    "Setting an existing entry without Overwrite still returns the existing errors, which contain \"already exist\" for defaults and \"already exists\" for aliases."
+   ],
+   "date": "2025-12-18",
+   "lines": 293,
+   "unnamed": []
+  },
+  {
+   "id": "k-c9b8fdf",
+   "commit": "c9b8fdf5d8dbd5dfc36df332b8b86f2fed7a47fe",
+   "title": "kubectl apply --dry-run=client should show the merged result for existing resources",
+   "brief": "Currently, when a resource already exists on the server, `kubectl apply --dry-run=client` prints the unchanged server object instead of what would result from applying the manifest. Fix this so client dry-run computes the same three-way merge patch as a real apply, then applies that patch locally to the current server object and prints the result. No PATCH request may be sent to the server.\n\nAdd a method on the apply Patcher: `func (p *Patcher) PatchLocal(current runtime.Object, modified []byte, errOut io.Writer) ([]byte, runtime.Object, error)`. It returns the computed patch bytes and the locally patched object. Use a strategic merge for built-in types and a JSON merge patch for the rest. Errors from applying or decoding locally should be wrapped (for example \"applying patch locally: ...\").\n\nThe apply command must use it for `--dry-run=client` on existing objects. It should also print the existing warning about a missing last-applied-configuration annotation, as it does for non-dry-run apply. If the patch is `{}` and the object isn't being printed with -o, print the usual \"unchanged\" line. Output and the patched object must otherwise go through the same path as a real apply. Behaviour for other dry-run modes and for server-side apply must not change.",
+   "criteria": [
+    "With --dry-run=client and an existing object whose manifest differs, the printed object reflects the manifest's changes merged into the server state, and no PATCH request is made.",
+    "Patcher.PatchLocal(current, modified, errOut) returns the merge patch bytes and the patched object without contacting the server.",
+    "With --dry-run=client on an existing object lacking the last-applied annotation, the standard missing-annotation warning is written to the error stream.",
+    "When the manifest matches the server state, client dry-run prints the object as 'unchanged'.",
+    "Non-dry-run apply and --dry-run=server behave as before."
+   ],
+   "date": "2025-11-29",
+   "lines": 157,
+   "unnamed": []
+  },
+  {
+   "id": "k-946ada3",
+   "commit": "946ada3b200cf159a9e088219206cd01e033f780",
+   "title": "remove deprecated Ingress api from describe",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2025-11-06",
+   "lines": 187
+  },
+  {
+   "id": "k-a324dea",
+   "commit": "a324deac7bbb3a1cf6580fa1fa477e88cac67d87",
+   "title": "Add --detach-keys flag to kubectl attach and run, with a detachable stdin reader",
+   "brief": "Add support for a configurable key sequence that detaches from an interactive attach session.\n\nIn the term utility package (pkg/util/term), add `NewDetachableReader(r io.Reader, detachKeys string) (io.Reader, error)`. The detachKeys string uses the Docker-style syntax, such as \"ctrl-p,ctrl-q\" or \"ctrl-a\". An invalid key specification must return an error. The returned reader passes data through from r. When the user types the full detach sequence, a Read returns the bytes that came before the sequence, and the error is io.EOF, so the session ends cleanly. Bytes of the sequence itself are not returned. A partial sequence, such as ctrl-p alone, is ordinary data and passes through unchanged. Any other error from the underlying reader must be passed through unchanged.\n\nIn attach, add a `DetachKeys string` field to `AttachOptions` and a `--detach-keys` string flag. Its default is \"ctrl-p,ctrl-q\" and its description is \"Override the key sequence for detaching a container\". When stdin is enabled and a raw TTY is in use, the default attach function wraps stdin with the detachable reader. An empty DetachKeys falls back to the default. A bind failure returns an error that begins \"could not bind detach keys: \". Add the same `DetachKeys` field and `--detach-keys` flag to `kubectl run`, with the description \"Override the key sequence for detaching a container.\". Run passes the value on to attach.\n\nThe reattach message no longer depends on the pod's restart policy. It is printed whenever the session is interactive on a raw TTY and Quiet is not set. The non-ephemeral text is now \"Session ended, resume using '<cmd> <pod> -c <container> -n <ns> -i -t' command\", with no \"when the pod is running\" suffix.",
+   "criteria": [
+    "NewDetachableReader with \"ctrl-p,ctrl-q\" on input \"data before\\x10\\x11data after\" returns the 11 bytes \"data before\" and io.EOF on the first Read.",
+    "NewDetachableReader on input with only a lone \\x10 and no \\x11 returns all bytes unchanged with a nil error.",
+    "An error from the underlying reader is returned unchanged, and an invalid detach key string makes NewDetachableReader return an error.",
+    "reattachMessage returns \"Session ended, resume using 'kubectl foo -c bar -n test -i -t' command\" for a pod with RestartPolicyNever when Stdin and rawTTY are true.",
+    "kubectl attach and kubectl run each accept a --detach-keys flag that defaults to \"ctrl-p,ctrl-q\"."
+   ],
+   "date": "2025-10-31",
+   "lines": 183,
+   "unnamed": []
+  },
+  {
+   "id": "k-3ef7371",
+   "commit": "3ef7371e9049c127ec3041aa4fca6682c0260d1a",
+   "title": "remove deprecated EndpointSlice api from describe",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2025-10-27",
+   "lines": 238
+  },
+  {
+   "id": "k-6f08f37",
+   "commit": "6f08f37cb13ec8ac7696159f31cea168ebca67fc",
+   "title": "Record kuberc-applied command in an annotation and log it at V(1)",
+   "brief": "When kuberc preferences change how a command runs, kubectl should keep a record of the equivalent original command and log it at verbosity 1. Add an exported constant KubeRCOriginalCommandAnnotation in package kuberc with the value \"kubectl.kubernetes.io/original-command\". Preferences.Apply must set this annotation in the Annotations map of the command it affects, creating the map if it is nil.\n\nFor a defaults override (a `defaults` entry matching the command), the annotation is the command args joined by spaces, followed by one ` --<flag>=<default>` for each kuberc default actually applied. Flags the user passed explicitly are not added.\n\nFor an alias, the annotation starts with the alias's underlying command, then ` --<flag>=<default>` for each alias option applied. Then it adds the remaining user args, with the alias name removed. The prepend and append args from kuberc must also appear in it. The annotation must contain the alias's flag values and its appended and prepended args.\n\nIn NewKubectlCommand, when kuberc is not disabled, wrap the root command's PersistentPreRunE. If the running command has the annotation, log `original command: %q` at klog V(1). The logged value is the root command name, a space, then the annotation. After logging, call the previously existing PersistentPreRunE.",
+   "criteria": [
+    "The constant kuberc.KubeRCOriginalCommandAnnotation equals \"kubectl.kubernetes.io/original-command\".",
+    "After applying a defaults override, the command's annotation contains the command name and each applied default flag value.",
+    "After applying an alias, the aliased command's annotation contains the applied flag values and the alias's prepended and appended args.",
+    "With kuberc enabled, running a command that has the annotation logs `original command: \"kubectl <annotation>\"` at V(1), then runs the original PersistentPreRunE.",
+    "Existing alias and override behavior, including errors and explicit flags taking precedence, is unchanged."
+   ],
+   "date": "2025-08-17",
+   "lines": 300,
+   "unnamed": []
+  },
+  {
+   "id": "k-9e0a266",
+   "commit": "9e0a26615ef55b483f706a51f58d41f409156741",
+   "title": "Refresh pod after failed eviction and make retry delay configurable",
+   "brief": "When draining, the eviction loop in the drain helper retries after certain errors, but it can keep using a stale pod object. Fix this so that after any retryable eviction failure (too-many-requests, or forbidden due to a terminating namespace where the pod is not yet marked deleted), the pod is re-fetched via the existing get-pod function and the refreshed pod is used for the next eviction attempt. If the fetch errors, keep the previous pod. The refreshed pod must also be the one used for the subsequent wait-for-delete step, and for the callbacks, log lines and error messages inside the loop. In particular, if the refreshed pod has a deletion timestamp and the namespace-terminating forbidden error recurs, that error is ignored and eviction is treated as complete.\n\nAdd a new exported field `EvictErrorRetryDelay time.Duration` to `drain.Helper`. It replaces the hard-coded 5 second sleep in both retry paths, and the retry log messages must print its value instead of the literal `5s`, as in `(will retry after %v)`. The kubectl drain command's default options must set it to 5 seconds so that user-visible behaviour is unchanged.",
+   "criteria": [
+    "`drain.Helper` has an exported `EvictErrorRetryDelay` field of type `time.Duration`, and both retry sleeps use it.",
+    "After a namespace-terminating forbidden eviction error, the pod is re-fetched, and if the fetched pod has a deletion timestamp, the next identical error is ignored and DeleteOrEvictPods returns no error.",
+    "If the re-fetched pod never gets a deletion timestamp, DeleteOrEvictPods fails with `error when evicting pods/\"<name>\" -n \"<ns>\": global timeout reached: <timeout>`.",
+    "Retry log messages show the configured delay rather than a fixed `5s`.",
+    "`NewDrainCmdOptions` initialises the drainer with `EvictErrorRetryDelay` set to `5 * time.Second`."
+   ],
+   "date": "2025-08-28",
+   "lines": 162,
+   "unnamed": []
+  },
+  {
+   "id": "k-3cb662b",
+   "commit": "3cb662b4be71a352e895b81c4d10e5bb0829b261",
+   "title": "Add JSON and YAML output formats to kubectl api-resources",
+   "brief": "Extend `kubectl api-resources` so `-o json` and `-o yaml` print the matching resources, in addition to the existing default, `wide` and `name` formats.\n\nOptions changes: `APIResourceOptions` drops its `Output` and `NoHeaders` string/bool fields. It gains `PrintFlags *PrintFlags`, which `NewAPIResourceOptions` initialises, and `PrintObj printers.ResourcePrinterFunc`. Add a new exported type `PrintFlags` in package `apiresources`, created by `NewPrintFlags()`. It has pointer fields `OutputFormat *string` and `NoHeaders *bool`. It registers the `--output/-o` and `--no-headers` flags through `AddFlags(cmd *cobra.Command)`, and `Complete` builds the printer from it. Tests set `*o.PrintFlags.OutputFormat` directly.\n\nBehaviour: JSON and YAML output is a single `APIResourceList` (kind `APIResourceList`, apiVersion `v1`) holding the filtered, sorted resources. Each resource has its `Group` and `Version` fields populated from its group version. Table output, `wide`, `name`, headers, `--no-headers`, filtering and sorting must behave exactly as before. Header rows are not printed for json, yaml or name.\n\nAn unsupported format must fail in `Complete` with exactly: `unable to match a printer suitable for the output format \"foo\", allowed formats are: json,name,wide,yaml`. `Validate` no longer checks the output format. It still rejects a bad sort-by with `--sort-by accepts only name or kind`.\n\nThe completion helper that lists resources by name must keep working with the new options.",
+   "criteria": [
+    "`-o json` prints an APIResourceList whose resources equal the discovered ones, with Group and Version set.",
+    "`-o yaml` prints the same list as YAML that unmarshals to an equal list.",
+    "`-o foo` makes `Complete` return the exact error `unable to match a printer suitable for the output format \"foo\", allowed formats are: json,name,wide,yaml`.",
+    "Default, wide, name, no-headers, sort-by, filter and cached outputs are unchanged from before.",
+    "`NewAPIResourceOptions` returns options with a non-nil `PrintFlags` whose `OutputFormat` is non-nil."
+   ],
+   "date": "2025-07-24",
+   "lines": 475,
+   "unnamed": []
+  },
+  {
+   "id": "k-76e6818",
+   "commit": "76e6818d8df502c62ccb13de5d135aa57639ba3f",
+   "title": "Make kubectl get --ignore-not-found work with --watch",
+   "brief": "`kubectl get` has an `--ignore-not-found` flag, but it is not honored on the watch path. When a user requests a specific object that does not exist while watching, the NotFound error from resolving the resource infos is returned and printed as a failure. Change the watch code path so that, when `--ignore-not-found` is true and the error from resolving the requested resources is a NotFound API error, the command returns without an error and prints nothing. Other errors must still be returned, and behavior without the flag is unchanged: for example `kubectl get pods nonexistentpod` still fails with `Error from server (NotFound): the server could not find the requested resource (get pods nonexistentpod)`.\n\nAlso update the flag's help text, which currently says the command returns exit code 0, to exactly this: `If set to true, suppresses NotFound error for specific objects that do not exist. Using this flag with commands that query for collections of resources has no effect when no resources are found.`\n\nThe flag name, the `IgnoreNotFound` option field and the `NewCmdGet` signature stay as they are. A test runs `get pods nonexistentpod` with `--ignore-not-found=true` and `--output yaml` against a server that returns 404. It expects no fatal error and empty output.",
+   "criteria": [
+    "With `--ignore-not-found` set to true, getting a nonexistent named pod produces no fatal error and writes nothing to stdout.",
+    "Without the flag, getting a nonexistent pod still reports `Error from server (NotFound): the server could not find the requested resource (get pods nonexistentpod)`.",
+    "In the watch path, a NotFound error from resolving resources is suppressed only when the flag is true, and other errors are still returned.",
+    "The `--ignore-not-found` flag description matches the new text exactly."
+   ],
+   "date": "2025-07-03",
+   "lines": 153,
+   "unnamed": []
+  },
+  {
+   "id": "k-0b4adb2",
+   "commit": "0b4adb247f2d6dea7143d78dc0aec2730368c51b",
+   "title": "Add --show-swap option to kubectl top node and top pod",
+   "brief": "Add swap reporting to `kubectl top node` and `kubectl top pod` behind a new boolean flag `--show-swap`. Node help text: \"Print node resources related to swap memory.\" Pod help text: \"Print pod resources related to swap memory.\" Both `TopNodeOptions` and `TopPodOptions` get an exported bool field `ShowSwap`.\n\nThe metrics printer must stop using package-level column and resource variables. `metricsutil.NewTopCmdPrinter` now takes a second argument: `NewTopCmdPrinter(out io.Writer, showSwap bool)`. Without swap, output must be byte-for-byte identical to today's. With swap, node output appends columns `SWAP(bytes)` and `SWAP(%)`, and pod output appends `SWAP(bytes)`. Swap is shown in Mi like memory, using the \"swap\" key in the usage list. Per-pod swap is the sum over its containers. Sorting and `--sum` must still work. `NewPodMetricsSorter` needs to accept the list of measured resources as an extra final argument (`[]v1.ResourceName`).\n\nFor nodes, swap capacity comes from the node's `Status.NodeInfo.Swap.Capacity` (bytes) and serves as the available amount for the percentage. When a node reports no swap status or no capacity, mark swap as missing so its swap cells print `<unknown>` in both swap columns. Add exported `const ResourceSwap = \"swap\"` and a printer method `RegisterMissingResource(nodeName, resourceName string)`, which records that a node lacks a resource and ignores duplicates. A zero available amount must give 0% rather than a division error.",
+   "criteria": [
+    "`kubectl top node --show-swap` prints headers `SWAP(bytes)` and `SWAP(%)`, and `kubectl top pod --show-swap` prints `SWAP(bytes)`.",
+    "Pod swap values are summed across containers and shown in Mi (e.g. containers with 1Mi and 3Mi swap give `4Mi`).",
+    "A node with no swap info prints `<unknown>` in its swap columns when `--show-swap` is set.",
+    "`NewTopCmdPrinter(out, false)` produces the same output as before for node and pod metrics, including --sum and sorting.",
+    "A zero available swap capacity yields 0% instead of an error or panic."
+   ],
+   "date": "2025-06-04",
+   "lines": 375,
+   "unnamed": []
+  },
+  {
+   "id": "k-17c0dde",
+   "commit": "17c0dde6b1013f586915f9dd5a1e2b8371d83d87",
+   "title": "Warn on strict decoding errors in DefaultGetPreferences even when kuberc is not explicit",
+   "brief": "DefaultGetPreferences(kuberc string, errOut io.Writer) (*config.Preference, error) in pkg/kuberc/kuberc.go currently tolerates strict decoding errors only when the kuberc file was explicitly requested (via the --kuberc flag or the KUBERC environment variable). Change it so that a strict decoding error is tolerated whenever decoding still produced a usable (non-nil) Preference, regardless of whether the file was explicitly requested or is the default kuberc file location.\n\nIn that case, write a warning to errOut and return the preference with a nil error. The warning text must be exactly: \"kuberc: ignoring strict decoding error in <file>: <err>\", where <file> is the kuberc file path that was loaded and <err> is the decoding error message. The text has no trailing newline. For example, a file with an unknown field must yield a warning containing \"strict decoding error: unknown field\".\n\nThe other behaviours stay as they are. An explicitly requested file with any other error returns an error. A non-explicit file with any other error writes \"kuberc: no preferences loaded from <file>: <err>\" to errOut and returns nil, nil. The hidden tests exercise DefaultGetPreferences through the flag, the environment variable and the default file location.",
+   "criteria": [
+    "With a default (non-explicit) kuberc file containing an unknown field, DefaultGetPreferences returns a non-nil Preference, a nil error, and a warning on errOut containing \"strict decoding error: unknown field\".",
+    "With an explicit kuberc file containing an unknown field, DefaultGetPreferences still returns the preference with a nil error and writes the same warning.",
+    "With a non-explicit file that fails to decode for a non-strict reason, DefaultGetPreferences returns nil, nil and writes \"kuberc: no preferences loaded from <file>: <err>\" to errOut.",
+    "With an explicit file that fails to decode for a non-strict reason, DefaultGetPreferences returns an error."
+   ],
+   "date": "2025-06-02",
+   "lines": 189,
+   "unnamed": []
+  },
+  {
+   "id": "k-edad304",
+   "commit": "edad3048e9ba4921e6687da0fe51f8269a8cf9e6",
+   "title": "Cache Verifier.HasSupport results in kubectl's util package",
+   "brief": "Schema-based verification in kubectl is expensive because the underlying resource.Verifier decodes the OpenAPI schema on every HasSupport call. Add a thread-safe caching wrapper in the pkg/cmd/util package (package util) so that repeated checks for the same kind only hit the underlying verifier once.\n\nIntroduce an unexported constructor `newCachingVerifier(next resource.Verifier) *cachingVerifier`. The returned `*cachingVerifier` must implement `resource.Verifier`, i.e. have `HasSupport(gvk schema.GroupVersionKind) error`. The first call for a given GroupVersionKind delegates to `next.HasSupport(gvk)`. The result, including a non-nil error, is remembered permanently for that GVK. Later calls for the same GVK return the remembered value without calling `next` again. Different GVKs are cached independently. Concurrent use from multiple goroutines must be safe.\n\nAlso wire it in: in the factory's Validator construction, the primary V3 query-param verifier (`resource.NewQueryParamVerifierV3(...)`) should be wrapped with this caching verifier before it is passed to the fallback verifier. The secondary verifier stays as is.",
+   "criteria": [
+    "newCachingVerifier(next) returns a value whose HasSupport(gvk) satisfies resource.Verifier.",
+    "Calling HasSupport repeatedly with the same GVK invokes the underlying verifier exactly once for that GVK.",
+    "Errors returned by the underlying verifier are cached and returned unchanged on later calls (errors.Is matches).",
+    "Distinct GVKs each trigger exactly one underlying call.",
+    "The factory's Validator wraps the primary V3 verifier in the caching verifier."
+   ],
+   "date": "2025-05-23",
+   "lines": 166,
+   "unnamed": []
+  },
+  {
+   "id": "k-ca5a831",
+   "commit": "ca5a831a4763968c57941a791979e16582934996",
+   "title": "Promote kuberc to beta",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2025-05-06",
+   "lines": 366
+  },
+  {
+   "id": "k-cb7efba",
+   "commit": "cb7efba696e1e8398c31071c9f5c0d4067e4e363",
+   "title": "kuberc: align internal and v1alpha1 go-types with v1beta1",
+   "brief": "TODO",
+   "criteria": [
+    "TODO"
+   ],
+   "date": "2025-05-21",
+   "lines": 316
+  }
+ ]
+}
