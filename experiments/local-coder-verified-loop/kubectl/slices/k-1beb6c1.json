@@ -1,0 +1,47 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1174865,
+  "slices": [
+    {
+      "title": "Detect Windows nodes and build the Windows host-process pod shape in the sysadmin profile",
+      "instructions": "Edit pkg/cmd/debug/profiles.go. Add `func isWindowsNode(target runtime.Object) bool`. It returns true only when target is a *corev1.Node and node.Labels[corev1.LabelOSStable] == \"windows\". A nil label map, a missing label or any other value returns false. Add `func useWindowsHostProcess(p *corev1.Pod)`. It sets p.Spec.OS = &corev1.PodOS{Name: corev1.Windows}. It creates p.Spec.SecurityContext if it is nil, and creates its WindowsOptions if nil. It then sets WindowsOptions.HostProcess = ptr.To(true) and WindowsOptions.RunAsUserName = ptr.To(`NT AUTHORITY\\SYSTEM`) (use a Go raw string, with a single backslash in the actual value). It also sets p.Spec.HostNetwork = true. It must not touch HostPID or HostIPC, and must not add volumes. Change sysadminProfile.Apply so the `case node:` branch checks isWindowsNode(target). On Windows it calls useWindowsHostProcess(pod) and returns the container handling to the next slice. Otherwise it keeps today's behaviour (useHostNamespaces then mountRootPartition). The existing `setPrivileged(pod, containerName)` call before the switch currently runs for every style. Move it so that it is skipped for a Windows node. Compute `windows := style == node && isWindowsNode(target)` before it and call setPrivileged only when !windows. Do NOT change the other profiles. In pkg/cmd/debug/profiles_test.go, in the sysadmin Apply test table (the one that ends with the 'debug by node preserve existing capability' case, around line 1277), add two cases. First, 'debug by windows node': the pod has one container dbg/dbgimage, and the target is a &corev1.Node whose Labels are {corev1.LabelOSStable: \"windows\"}. The expected pod has Spec.OS Windows, pod-level SecurityContext.WindowsOptions{HostProcess true, RunAsUserName `NT AUTHORITY\\SYSTEM`} and HostNetwork true. It has no volumes, no mounts and HostPID/HostIPC false. The container is just Name/Image with no SecurityContext. Second, 'debug by node with non-windows label': a node labelled kubernetes.io/os=linux gives the same result as the existing 'debug by node' case. Leave the existing cases unchanged. Also add a small table test `TestIsWindowsNode` covering windows, linux, no labels, nil labels map and a *corev1.Pod target.",
+      "files": [
+        "pkg/cmd/debug/profiles.go",
+        "pkg/cmd/debug/profiles_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/cmd/debug/... succeeds",
+        "go test ./pkg/cmd/debug/... passes including the new cases",
+        "Existing sysadmin node, pod copy and ephemeral cases are unchanged and still pass",
+        "A Windows node gets the pod-level host-process settings, HostNetwork only, no volumes and no Privileged"
+      ]
+    },
+    {
+      "title": "Set the container-level Windows RunAsUserName and clear Linux security context on Windows nodes",
+      "instructions": "Edit pkg/cmd/debug/profiles.go. Add `func setWindowsRunAsUserName(p *corev1.Pod, containerName string)`. Follow the shape of setPrivileged, using podutils.VisitContainers with podutils.AllContainers and matching c.Name == containerName. For the matching container it sets c.SecurityContext = &corev1.SecurityContext{WindowsOptions: &corev1.WindowsSecurityContextOptions{RunAsUserName: ptr.To(`NT AUTHORITY\\SYSTEM`)}}. This replaces any previous Linux security context, so no Privileged, Capabilities or other Linux fields remain. Keep the 'NT AUTHORITY\\SYSTEM' value in one shared unexported const (e.g. windowsSystemUser) and use it in useWindowsHostProcess from the previous slice too. In sysadminProfile.Apply, in the Windows branch of `case node:`, call setWindowsRunAsUserName(pod, containerName) after useWindowsHostProcess. In pkg/cmd/debug/profiles_test.go, update the 'debug by windows node' expectation added earlier so the container has SecurityContext{WindowsOptions: {RunAsUserName: `NT AUTHORITY\\SYSTEM`}}. Add a case 'debug by windows node clears linux security context': the input container already has SecurityContext{Capabilities add SYS_PTRACE, Privileged true}. The expected container has only the WindowsOptions security context.",
+      "files": [
+        "pkg/cmd/debug/profiles.go",
+        "pkg/cmd/debug/profiles_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/cmd/debug/... succeeds",
+        "go test ./pkg/cmd/debug/... passes",
+        "On a Windows node the container's WindowsOptions.RunAsUserName is `NT AUTHORITY\\SYSTEM` and no Linux security context fields are set",
+        "Non-Windows node behaviour and the other profiles are unchanged"
+      ]
+    },
+    {
+      "title": "End-to-end tests of the Windows node through generateNodeDebugPod, including the custom profile override",
+      "instructions": "Edit only pkg/cmd/debug/debug_test.go (no production change). Find the node-debug table test that contains the case named 'sysadmin profile' with a corev1.Node and DebugOptions (around line 2043). It builds the pod with the node's tc.node and a CustomProfile, and compares against tc.expected. Add two cases after it, following that case's structure. Case 'sysadmin profile windows node': node-XXX with Labels {corev1.LabelOSStable: \"windows\"}, opts Image busybox, PullPolicy IfNotPresent, Profile ProfileSysadmin, no CustomProfile. Expected: the managed-by label \"app.kubernetes.io/managed-by\": \"kubectl-debug\" and the container named debugger with image busybox, ImagePullPolicy, TerminationMessagePolicy ReadFile and SecurityContext{WindowsOptions{RunAsUserName `NT AUTHORITY\\SYSTEM`}}. Pod Spec: OS Windows, SecurityContext.WindowsOptions{HostProcess true, RunAsUserName `NT AUTHORITY\\SYSTEM`}, HostNetwork true, NodeName node-XXX, RestartPolicy Never, the Exists toleration, no Volumes. Case 'sysadmin profile windows node with custom profile': same node. CustomProfile is &corev1.Container{SecurityContext: &corev1.SecurityContext{WindowsOptions: &corev1.WindowsSecurityContextOptions{RunAsUserName: ptr.To(`NT AUTHORITY\\NetworkService`)}}}. Expected is the same as above except the container's RunAsUserName is `NT AUTHORITY\\NetworkService` and the pod-level RunAsUserName stays `NT AUTHORITY\\SYSTEM`. Read how the test loop applies the custom profile (the code after line 2125) first. If the custom value does not override, report it rather than changing production code. Also add a case 'sysadmin profile node with no labels' only if the existing case does not already cover it (it does, so skip that). Keep the existing cases untouched.",
+      "files": [
+        "pkg/cmd/debug/debug_test.go"
+      ],
+      "doneWhen": [
+        "go test ./pkg/cmd/debug/... passes",
+        "The Windows node case yields the expected pod with no volumes or mounts and no Privileged",
+        "The custom-profile case shows the container-level NetworkService with the pod-level SYSTEM"
+      ]
+    }
+  ]
+}

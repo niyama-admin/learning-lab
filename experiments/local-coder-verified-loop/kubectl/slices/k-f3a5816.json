@@ -1,0 +1,59 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.10938609999999999,
+  "slices": [
+    {
+      "title": "Add APIResourceFlags type, constructor and AddFlags (additive)",
+      "instructions": "In pkg/cmd/apiresources/apiresources.go, add an exported struct APIResourceFlags and leave everything else untouched, so the old code still builds and works. Its fields are: SortBy string, APIGroup string, Namespaced bool, Verbs []string, Cached bool, Categories []string, PrintFlags *PrintFlags, and the two unexported fields restClientGetter genericclioptions.RESTClientGetter and ioStreams genericiooptions.IOStreams. Add the constructor `func NewAPIResourceFlags(restClientGetter genericclioptions.RESTClientGetter, ioStreams genericiooptions.IOStreams) *APIResourceFlags`. It sets Namespaced to true, sets PrintFlags to NewPrintFlags(), and stores the getter and streams. Add the method `func (flags *APIResourceFlags) AddFlags(cmd *cobra.Command)`. It calls flags.PrintFlags.AddFlags(cmd), then registers api-group, namespaced, verbs, sort-by, cached and categories. Copy the registration lines from NewCmdAPIResources exactly, including names, defaults and descriptions, but bind them to the fields of `flags`. Do not change NewCmdAPIResources yet. In pkg/cmd/apiresources/apiresources_test.go, add a test TestNewAPIResourceFlags. It builds the flags with NewAPIResourceFlags(tf, genericiooptions.NewTestIOStreamsDiscard()), where tf comes from cmdtesting.NewTestFactory(). It asserts that Namespaced is true and PrintFlags is non-nil. Then it creates `&cobra.Command{}`, calls AddFlags, and asserts that cmd.Flags().Lookup(name) is non-nil for api-group, namespaced, verbs, sort-by, cached, categories and output.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "APIResourceFlags, NewAPIResourceFlags and AddFlags exist",
+        "The old NewAPIResourceOptions, Complete and NewCmdAPIResources are unchanged",
+        "The new test and all existing tests pass and the package builds"
+      ]
+    },
+    {
+      "title": "Add ToOptions (additive)",
+      "instructions": "In pkg/cmd/apiresources/apiresources.go, add `func (flags *APIResourceFlags) ToOptions(cmd *cobra.Command, args []string) (*APIResourceOptions, error)`. Keep the old Complete and NewAPIResourceOptions in place for now. Behaviour: (1) If len(args) != 0, return nil and `fmt.Errorf(\"unexpected arguments: %v\", args)`. This is a plain error, not cmdutil.UsageErrorf. (2) Call flags.restClientGetter.ToDiscoveryClient() and return any error. (3) Build a new &APIResourceOptions{} and copy in SortBy, APIGroup, Namespaced, Verbs, Cached, Categories, PrintFlags and IOStreams. Set groupChanged to cmd.Flags().Changed(\"api-group\") and nsChanged to cmd.Flags().Changed(\"namespaced\"). Set discoveryClient. (4) Set up printing as Complete does today. If PrintFlags.OutputFormat is not nil, call PrintFlags.ToPrinter() and return its error. Then set o.PrintObj to a closure that prints the context headers and then calls the printer, aggregating errors the same way. Make the closure nil-safe. The header is printed only when NoHeaders is nil or false, and the output format is nil, empty or \"wide\". Pass the output format string to printContextHeaders as an empty string when OutputFormat is nil. The closure must capture the new options value and use its own local err variable. Return the options. In pkg/cmd/apiresources/apiresources_test.go, add TestAPIResourceFlagsToOptions, modelled on the existing TestAPIResourcesComplete. Use a flags value from NewAPIResourceFlags(tf, ...) with AddFlags called on a cmd. Cases: no args gives no error; args []string{\"foo\"} gives an error whose text is exactly `unexpected arguments: [foo]`; after setting *flags.PrintFlags.OutputFormat = \"foo\", the error text starts with `unable to match a printer suitable for the output format \"foo\", allowed formats are:`. Also add a case where cmd.Flags().Set(\"namespaced\",\"false\") and cmd.Flags().Set(\"api-group\",\"x\") are called, with the matching flags fields set. The test checks that the returned options have nsChanged and groupChanged true and the copied values.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "ToOptions exists with the specified error behaviour",
+        "The new test passes together with all existing tests",
+        "The old Complete and NewAPIResourceOptions still exist"
+      ]
+    },
+    {
+      "title": "Switch the command and completion helper to the new types and remove the old API",
+      "instructions": "In pkg/cmd/apiresources/apiresources.go, change NewCmdAPIResources. Create `flags := NewAPIResourceFlags(restClientGetter, ioStreams)`. In Run, call `o, err := flags.ToOptions(cmd, args)`, then cmdutil.CheckErr(err), then cmdutil.CheckErr(o.Validate()), then cmdutil.CheckErr(o.RunAPIResources()). Replace the flag registrations with flags.AddFlags(cmd). Delete NewAPIResourceOptions and Complete. In APIResourceOptions, keep the flag-value fields, because ToOptions copies them. Remove unused imports if any. In pkg/util/completion/completion.go, update CompGetResourceList. Replace `apiresources.NewAPIResourceOptions(streams)` with `flags := apiresources.NewAPIResourceFlags(restClientGetter, streams)`. Set flags.PrintFlags.OutputFormat = ptr.To(\"name\"), flags.Cached = true and flags.Verbs = verbs. Then call `o, err := flags.ToOptions(cmd, nil)` and return []string{} on error. Keep `_ = o.RunAPIResources()` and the rest as is. In pkg/cmd/apiresources/apiresources_test.go, delete TestAPIResourcesComplete, since TestAPIResourceFlagsToOptions replaces it. In TestAPIResourcesValidate, replace NewAPIResourceOptions(...) with `&APIResourceOptions{}`. Check that TestAPIResourcesRun and TestAPIResourcesRunJsonYaml still compile. They use NewCmdAPIResources, so they should not need changes. If they use NewAPIResourceOptions or Complete, switch them to the flags API.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources.go",
+        "pkg/util/completion/completion.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "NewAPIResourceOptions and Complete no longer exist anywhere in the repo",
+        "CompGetResourceList uses NewAPIResourceFlags and ToOptions",
+        "The whole repo builds and all apiresources and completion tests pass, including the output and cache invalidation count tests"
+      ]
+    },
+    {
+      "title": "Test nil NoHeaders printing",
+      "instructions": "In pkg/cmd/apiresources/apiresources_test.go only, add a test TestAPIResourcesNilNoHeaders. Build a fake discovery client like TestAPIResourcesRun does, with cmdtesting.NewFakeCachedDiscoveryClient and one or two PreferredResources entries, and wire it into the test factory the same way that test does. Create flags := NewAPIResourceFlags(tf, streams), where streams come from genericiooptions.NewTestIOStreams(). Set flags.PrintFlags.NoHeaders = nil and flags.PrintFlags.OutputFormat = ptr.To(\"\") (import k8s.io/utils/ptr), and set flags.Cached = true. Call ToOptions on a cmd after flags.AddFlags(cmd), then call RunAPIResources. Assert that it does not panic and returns no error, and that the output contains the NAME header. If ToOptions or printing misbehaves for nil NoHeaders, fix the nil check in the PrintObj closure in apiresources.go, which is then an allowed small edit to that file.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources_test.go",
+        "pkg/cmd/apiresources/apiresources.go"
+      ],
+      "doneWhen": [
+        "The new test passes and does not panic",
+        "All other tests in the package still pass"
+      ]
+    }
+  ]
+}

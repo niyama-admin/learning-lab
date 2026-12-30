@@ -1,0 +1,83 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1978895,
+  "slices": [
+    {
+      "title": "Make the printer instance-based, with the new constructor and sorter signatures (no behaviour change)",
+      "instructions": "Pure refactor. Output must stay byte-for-byte identical, and swap is not implemented yet.\n\nIn pkg/metricsutil/metrics_printer.go:\n- Remove the package-level vars MeasuredResources, NodeColumns and PodColumns. Keep the NamespaceColumn and PodColumn strings. Also add the exported const ResourceSwap = \"swap\" now; it is used later.\n- Change TopCmdPrinter to hold out io.Writer, showSwap bool, measuredResources []v1.ResourceName, nodeColumns []string and podColumns []string.\n- Change the constructor to NewTopCmdPrinter(out io.Writer, showSwap bool) *TopCmdPrinter. It builds measuredResources as cpu then memory, nodeColumns as NAME, CPU(cores), CPU(%), MEMORY(bytes), MEMORY(%), and podColumns as NAME, CPU(cores), MEMORY(bytes). Store showSwap but do not use it yet.\n- Turn these helpers into methods on *TopCmdPrinter, or give them the needed data as parameters: printSinglePodMetrics, printSinglePodContainerMetrics, printMetricsLine, printMissingMetricsNodeLine, printAllResourceUsages and printPodResourcesSum. They must read printer.measuredResources instead of MeasuredResources. PrintPodMetrics and PrintNodeMetrics must use printer.podColumns, printer.nodeColumns and printer.measuredResources, including the NewResourceAdder(...) call.\n- Change getPodMetrics to getPodMetrics(m *metricsapi.PodMetrics, resources []v1.ResourceName) v1.ResourceList. It is the same loop as before, over the given resources.\n\nIn pkg/metricsutil/metrics_sorter.go:\n- Change the signature to NewPodMetricsSorter(metrics []metricsapi.PodMetrics, withNamespace bool, sortBy string, resources []v1.ResourceName) *PodMetricsSorter.\n- Pass resources through to getPodMetrics.\n- The printer passes printer.measuredResources.\n\nIn pkg/cmd/top/top_node.go and pkg/cmd/top/top_pod.go:\n- Change the two NewTopCmdPrinter(o.Out) calls to NewTopCmdPrinter(o.Out, false).\n\nIn pkg/metricsutil/metrics_printer_test.go:\n- Change both NewTopCmdPrinter(out) calls to NewTopCmdPrinter(out, false).\n- No new tests are needed in this slice because behaviour is unchanged. The existing tests are the check.",
+      "files": [
+        "pkg/metricsutil/metrics_printer.go",
+        "pkg/metricsutil/metrics_sorter.go",
+        "pkg/metricsutil/metrics_printer_test.go",
+        "pkg/cmd/top/top_node.go",
+        "pkg/cmd/top/top_pod.go"
+      ],
+      "doneWhen": [
+        "go build ./... succeeds",
+        "The package-level MeasuredResources, NodeColumns and PodColumns are gone",
+        "NewTopCmdPrinter takes (out, showSwap) and NewPodMetricsSorter takes a final []v1.ResourceName argument",
+        "The existing tests in pkg/metricsutil and pkg/cmd/top pass unchanged apart from the constructor call"
+      ]
+    },
+    {
+      "title": "Pod swap in the printer: column, per-pod sum, Mi formatting, --sum",
+      "instructions": "In pkg/metricsutil/metrics_printer.go:\n- In NewTopCmdPrinter, when showSwap is true, append v1.ResourceName(ResourceSwap) to measuredResources and append \"SWAP(bytes)\" to podColumns. Do not touch nodeColumns in this slice.\n- Extend the switch in printSingleResourceUsage with a case for v1.ResourceName(ResourceSwap). It prints quantity.Value()/(1024*1024) followed by \"Mi\", the same as memory. You can combine it with the memory case.\n- Per-pod swap is already summed over containers by getPodMetrics, because it loops over measuredResources. Check that a missing swap key in a container's Usage adds 0 and does not panic.\n- Make printPodResourcesSum work for any number of resources. Pass it the resource count, or make it a method that reads len(printer.measuredResources). Print columnWidth-n blank cells, then n \"________\" cells, then a newline. Then print columnWidth-n-1 blank cells, then the metrics line. With n=2 this must give exactly the old output.\n- columnWidth is len(printer.podColumns) plus the namespace and pod additions, so it already grows by 1 with swap.\n- Sorting by cpu or memory keeps working because the sorter receives printer.measuredResources.\n\nIn pkg/metricsutil/metrics_printer_test.go:\n- Add test cases to the TestPrintPodMetrics table, or add a new test function that builds the printer with NewTopCmdPrinter(out, true). The existing table needs a showSwap field if you extend it; default false.\n- Case 1: a pod with two containers whose swap usage is 1Mi and 3Mi (use the key v1.ResourceName(\"swap\")). The expected output has header NAME CPU(cores) MEMORY(bytes) SWAP(bytes) and a value of 4Mi.\n- Case 2: the same with sum=true, checking the totals row.\n- Case 3: printContainers=true, with swap shown per container.\n- Copy the exact tab-writer spacing of the existing expected strings. Run the test once to see the real output, and check that the spacing is plausible.",
+      "files": [
+        "pkg/metricsutil/metrics_printer.go",
+        "pkg/metricsutil/metrics_printer_test.go"
+      ],
+      "doneWhen": [
+        "With showSwap=false the pod output, including --sum and --containers, is identical to before",
+        "With showSwap=true the pod header ends with SWAP(bytes) and containers with 1Mi and 3Mi swap print 4Mi",
+        "With showSwap=true the --sum row has an extra total cell",
+        "Tests for the swap cases are added and pass, and all existing tests pass"
+      ]
+    },
+    {
+      "title": "Node swap in the printer: columns, RegisterMissingResource, <unknown>, zero-available safety",
+      "instructions": "In pkg/metricsutil/metrics_printer.go:\n- Add a field to TopCmdPrinter: missingResources map[string]map[string]bool, keyed by node name then resource name. Initialise it in NewTopCmdPrinter.\n- Add the method (printer *TopCmdPrinter) RegisterMissingResource(nodeName, resourceName string). It sets the entry to true. Calling it twice is harmless, because it is a map set and records nothing twice.\n- In NewTopCmdPrinter, when showSwap is true, append \"SWAP(bytes)\" and \"SWAP(%)\" to nodeColumns. The swap resource is already in measuredResources from the previous slice.\n- Node lines: in the loop in PrintNodeMetrics, a node's swap cells print <unknown> in both swap columns (each followed by a tab, via printValue) when missingResources[node][ResourceSwap] is set. Implement this inside printAllResourceUsages by passing the node name (Name in ResourceMetricsInfo is available) and checking the map. For a missing resource, skip the usage and percentage and print two <unknown> cells instead. Pod lines never have registered missing resources, so they are unaffected.\n- printMissingMetricsNodeLine (nodes with no metrics at all) must print two <unknown> cells for every resource in measuredResources. It already loops over that list, so it should print the swap pair automatically. Check it.\n- Zero-available fix in printAllResourceUsages: when available.MilliValue() == 0, print 0% and do not divide. Use a small helper, for example a function that returns an int64 percentage given a quantity and an available quantity.\n- Swap percentage is quantity/available*100 with the available amount taken from Available[\"swap\"]. This works with the existing found-check.\n\nIn pkg/metricsutil/metrics_printer_test.go:\n- Add cases to TestPrintNodeMetrics, or a new test function, using NewTopCmdPrinter(out, true). The table may need a showSwap field plus an optional list of nodes to register as missing.\n- Case A: a node with swap usage 1Gi and available[\"swap\"]=4Gi gives SWAP(bytes) 1024Mi and SWAP(%) 25%. Header ends with SWAP(bytes) SWAP(%).\n- Case B: after RegisterMissingResource(\"node1\", ResourceSwap), called twice to prove duplicates are fine, node1 prints <unknown> <unknown> in the swap columns.\n- Case C: available swap of 0 gives 0%.\n- Case D: a node with no metrics prints <unknown> in the swap columns.\n- Also keep the existing tests with showSwap=false unchanged.",
+      "files": [
+        "pkg/metricsutil/metrics_printer.go",
+        "pkg/metricsutil/metrics_printer_test.go"
+      ],
+      "doneWhen": [
+        "With showSwap=false the node output is identical to before",
+        "With showSwap=true the node header ends with SWAP(bytes) SWAP(%)",
+        "RegisterMissingResource exists, ignores duplicates, and makes both swap cells print <unknown>",
+        "A zero available swap prints 0% without a panic",
+        "New node tests are added and pass, and all existing tests pass"
+      ]
+    },
+    {
+      "title": "Add --show-swap to kubectl top pod",
+      "instructions": "In pkg/cmd/top/top_pod.go:\n- Add an exported field ShowSwap bool to TopPodOptions.\n- In NewCmdTopPod add: cmd.Flags().BoolVar(&o.ShowSwap, \"show-swap\", o.ShowSwap, \"Print pod resources related to swap memory.\"). Follow the style of the existing --sum flag.\n- In Complete, change NewTopCmdPrinter(o.Out, false) to NewTopCmdPrinter(o.Out, o.ShowSwap).\n\nIn pkg/cmd/top/top_pod_test.go:\n- Study TestTopPod and testV1beta1PodMetricsData, and follow how they build TopPodOptions and the fake metrics client.\n- Add a new test, for example TestTopPodShowSwap. Build metrics data in which each container's Usage includes a \"swap\" quantity. For example, two containers with 1Mi and 3Mi. Use the v1beta1 types, and keep the data local to the test; do not change the shared test data.\n- Set ShowSwap: true and check that the output header contains SWAP(bytes) and that the pod row contains 4Mi.\n- Add a second check or case with ShowSwap false, where the output contains no SWAP.\n- Also assert that the cobra command has a flag named show-swap, using cmd.Flags().Lookup, if this is easy to do in the existing test style.",
+      "files": [
+        "pkg/cmd/top/top_pod.go",
+        "pkg/cmd/top/top_pod_test.go"
+      ],
+      "doneWhen": [
+        "kubectl top pod --show-swap is accepted and prints a SWAP(bytes) column",
+        "The flag help text is exactly \"Print pod resources related to swap memory.\"",
+        "TopPodOptions has an exported ShowSwap bool",
+        "The new test passes and the existing top pod tests pass"
+      ]
+    },
+    {
+      "title": "Add --show-swap to kubectl top node, including swap capacity and missing-swap handling",
+      "instructions": "In pkg/cmd/top/top_node.go:\n- Add an exported field ShowSwap bool to TopNodeOptions.\n- In NewCmdTopNode add: cmd.Flags().BoolVar(&o.ShowSwap, \"show-swap\", o.ShowSwap, \"Print node resources related to swap memory.\"). Follow the style of --show-capacity.\n- In Complete, change NewTopCmdPrinter(o.Out, false) to NewTopCmdPrinter(o.Out, o.ShowSwap).\n- In RunTopNode, inside the loop that fills availableResources, after the allocatable or capacity list is chosen and when o.ShowSwap is true, do the following. Do not mutate the node's own ResourceList map, so copy it first with DeepCopy, or build a new v1.ResourceList. If n.Status.NodeInfo.Swap != nil and n.Status.NodeInfo.Swap.Capacity != nil, set list[metricsutil.ResourceSwap] to a resource.NewQuantity(*Capacity, resource.BinarySI). Otherwise call o.Printer.RegisterMissingResource(n.Name, metricsutil.ResourceSwap). Add the import k8s.io/apimachinery/pkg/api/resource. If the Swap field's name or type differs from what is described, check the vendored or module copy of k8s.io/api core/v1 NodeSystemInfo and adapt.\n\nIn pkg/cmd/top/top_test.go:\n- Add a helper next to testNodeV1beta1MetricsData, for example testNodeV1beta1MetricsDataWithSwap(). Return the same shape as the existing helper: node metrics whose Usage includes \"swap\", and a NodeList. One node has Status.NodeInfo.Swap with Capacity set, and another node has no Swap info. Leave the existing helper unchanged.\n\nIn pkg/cmd/top/top_node_test.go:\n- Follow TestTopNodeAllMetricsFrom for the fake client setup.\n- Add a test, for example TestTopNodeShowSwap, that sets ShowSwap: true and uses the new helper. Check that the output contains SWAP(bytes) and SWAP(%), that the node with swap capacity shows a percentage, and that the node without swap info shows <unknown> in its swap columns.\n- Add a second check or case with ShowSwap false, where the output has no SWAP header.",
+      "files": [
+        "pkg/cmd/top/top_node.go",
+        "pkg/cmd/top/top_test.go",
+        "pkg/cmd/top/top_node_test.go"
+      ],
+      "doneWhen": [
+        "kubectl top node --show-swap prints SWAP(bytes) and SWAP(%) headers",
+        "The flag help text is exactly \"Print node resources related to swap memory.\"",
+        "TopNodeOptions has an exported ShowSwap bool",
+        "A node without swap status or capacity prints <unknown> in both swap columns",
+        "The new tests pass, and all existing tests in pkg/cmd/top and pkg/metricsutil pass"
+      ]
+    }
+  ]
+}

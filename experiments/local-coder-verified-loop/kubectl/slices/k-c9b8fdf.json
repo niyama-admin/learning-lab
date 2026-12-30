@@ -1,0 +1,56 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.13242720000000002,
+  "slices": [
+    {
+      "title": "Refactor patch computation out of patchSimple",
+      "instructions": "This is a pure refactor in pkg/cmd/apply/patcher.go, with no behaviour change. In `patchSimple`, everything from the start of the function up to the `if string(patch) == \"{}\"` check computes the patch bytes and the patch type. That covers serializing current, getting original from the annotation, the OpenAPI v3 attempt, the OpenAPI v2 attempt, and the builtin and merge-patch fallbacks. Move that code into a new method `func (p *Patcher) computePatch(obj runtime.Object, modified []byte, errOut io.Writer) (patch []byte, patchType types.PatchType, err error)`. Move the code unchanged, including the error wrapping with `createPatchErrFormat`. Then make `patchSimple` call `computePatch` and keep the rest as it is: the `{}` early return, `addResourceVersion`, and `p.Helper.Patch`. Do not touch apply.go. Do not change any tests. The existing tests must still pass.",
+      "files": [
+        "pkg/cmd/apply/patcher.go"
+      ],
+      "doneWhen": [
+        "patchSimple calls the new computePatch and still sends the PATCH request itself",
+        "The package builds and all existing tests in pkg/cmd/apply pass"
+      ]
+    },
+    {
+      "title": "Add Patcher.PatchLocal with unit tests",
+      "instructions": "In pkg/cmd/apply/patcher.go, add `func (p *Patcher) PatchLocal(current runtime.Object, modified []byte, errOut io.Writer) ([]byte, runtime.Object, error)`. It calls `p.computePatch(current, modified, errOut)`. If the patch is exactly `{}`, it returns the patch and `current` unchanged. Otherwise it serializes current with `runtime.Encode(unstructured.UnstructuredJSONScheme, current)` and applies the patch locally, never using p.Helper (it may be nil). For `types.StrategicMergePatchType`, get a versioned object with `scheme.Scheme.New(p.Mapping.GroupVersionKind)`. Then call `strategicpatch.StrategicMergePatch(currentJSON, patch, versionedObj)`. For `types.MergePatchType`, call `jsonpatch.MergePatch(currentJSON, patch)`, using the `jsonpatch` package that `k8s.io/apimachinery/pkg/util/jsonmergepatch` or the module's go.mod already provides (`gopkg.in/evanphx/json-patch.v4`, or `github.com/evanphx/json-patch`). Check which one the repo vendors and import it. Wrap an error from applying the patch as `fmt.Errorf(\"applying patch locally: %w\", err)`. Decode the result with `unstructured.UnstructuredJSONScheme.Decode(patchedJSON, nil, nil)` and wrap a failure as `fmt.Errorf(\"decoding locally patched object: %w\", err)`. Return the patch bytes and the decoded object. Do not add `ResourceVersion` handling. In pkg/cmd/apply/apply_test.go, add `TestPatchLocal`. It builds a `Patcher{Mapping: ...}` with no Helper. Build the Mapping with a `meta.RESTMapping` whose GroupVersionKind is the core v1 ReplicationController. Use `readAndAnnotateReplicationController` or the existing RC fixture helpers and `filenameRC`, following the style of existing tests. Case 1 is a strategic merge. Take current as the annotated RC decoded as unstructured. Take modified as the same manifest with a changed field, such as replicas or a label. Assert the returned patch is not `{}` and the returned object has the changed field and keeps the other server-side fields. Case 2 is a CRD-like unregistered GVK such as example.com/v1 Foo, which uses the JSON merge patch path, with the same kind of assertions. Case 3 has modified equal to current, and asserts the patch is `{}` and the object is returned unchanged. Existing tests must still pass.",
+      "files": [
+        "pkg/cmd/apply/patcher.go",
+        "pkg/cmd/apply/apply_test.go"
+      ],
+      "doneWhen": [
+        "PatchLocal exists with the given signature and never touches p.Helper",
+        "TestPatchLocal covers the strategic, merge-patch and empty-patch cases and passes",
+        "All existing tests pass"
+      ]
+    },
+    {
+      "title": "Use PatchLocal for --dry-run=client on existing objects",
+      "instructions": "In pkg/cmd/apply/apply.go, in `applyOneObject`, change the block that begins `if o.DryRunStrategy != cmdutil.DryRunClient {` after `MarkObjectVisited` (around line 728), so the warning, patcher and refresh path is also used for client dry-run. Remove that outer condition. Keep the missing-annotation warning for every strategy. Create the patcher with `newPatcher`. Then choose by strategy. If `o.DryRunStrategy == cmdutil.DryRunClient`, call `patcher.PatchLocal(info.Object, modified, o.ErrOut)`. Otherwise call `patcher.Patch(...)` as today. Keep the `AddSourceToErr` error wrapping the same for both. After that, `info.Refresh`, `WarnIfDeleting`, and the `{}` and `unchanged` printing stay shared, so output goes through the same path as a real apply. Do not change the create branch, the server-side apply path or the `--dry-run=server` behaviour. Check that the `modified` bytes used here are computed before this point for client dry-run, and that `helper` being used or unused does not break the build. In pkg/cmd/apply/apply_test.go, first check the existing tests that use `dry-run` `client`. `TestRunApplyPrintsValidObjectList` is one, and the `TestApplySetDryRun` client case is another. Their fake clients may now see a GET and no PATCH. Adjust only their expectations if they break. They must keep failing on any PATCH. Add `TestApplyDryRunClientExistingObject`, modelled on `TestApplyObject`. The fake client serves GET for the existing RC with the annotated body, and `t.Fatalf`s on a PATCH. Run with `dry-run=client` and a manifest that differs from the server. Assert the printed output (use `-o json`, or the default output) reflects the manifest change merged into the server state.",
+      "files": [
+        "pkg/cmd/apply/apply.go",
+        "pkg/cmd/apply/apply_test.go"
+      ],
+      "doneWhen": [
+        "With --dry-run=client on an existing object, the printed object shows the merged result and no PATCH is sent",
+        "Non-dry-run and --dry-run=server paths are unchanged",
+        "The new test and all existing tests pass"
+      ]
+    },
+    {
+      "title": "Test warning and unchanged output for client dry-run",
+      "instructions": "Only apply_test.go changes, as a test-only slice. Add `TestApplyDryRunClientWarnsWithoutAnnotation`. The fake client serves GET for an existing RC whose body has no last-applied-configuration annotation, and fails the test on PATCH. Run apply with `dry-run=client` and capture the error stream by using `genericiooptions.NewTestIOStreams()`, which returns the errOut buffer. Assert the error output contains the text of the `warningNoLastAppliedConfigAnnotation` constant (use `strings.Contains` on a distinctive fragment such as `missing the kubectl.kubernetes.io/last-applied-configuration annotation`). Add `TestApplyDryRunClientUnchanged`. The server GET returns the annotated RC from `readAndAnnotateReplicationController`, and the manifest is the same file. Run with `dry-run=client` and no `-o`. Assert stdout is `replicationcontroller/<name> unchanged (dry run)` (check the exact printed text against how existing dry-run output tests print it), and that no PATCH occurred. If the exact suffix differs, assert on `unchanged`. Add a second assertion or sub-test with `-o name` that the `unchanged` line is not printed in that case. Only fix apply.go if a test reveals a real bug, and keep any such change minimal.",
+      "files": [
+        "pkg/cmd/apply/apply_test.go",
+        "pkg/cmd/apply/apply.go"
+      ],
+      "doneWhen": [
+        "Tests cover the missing-annotation warning and the unchanged output for client dry-run",
+        "All tests in pkg/cmd/apply pass"
+      ]
+    }
+  ]
+}

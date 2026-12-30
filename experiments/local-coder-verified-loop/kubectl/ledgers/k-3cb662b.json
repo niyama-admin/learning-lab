@@ -1,0 +1,92 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "`-o json` prints a single APIResourceList (kind APIResourceList, apiVersion v1) holding the filtered, sorted resources.",
+      "quote": "JSON and YAML output is a single `APIResourceList`"
+    },
+    {
+      "id": "R2",
+      "text": "`-o yaml` prints the same APIResourceList as YAML that unmarshals to an equal list.",
+      "quote": "prints the same list as YAML that unmarshals to an equal list"
+    },
+    {
+      "id": "R3",
+      "text": "Each resource in structured output has Group and Version populated from its group version.",
+      "quote": "Each resource has its `Group` and `Version` fields populated from its group version."
+    },
+    {
+      "id": "R4",
+      "text": "Table output, wide, name, headers, --no-headers, filtering and sorting behave exactly as before.",
+      "quote": "Table output, `wide`, `name`, headers, `--no-headers`, filtering and sorting must behave exactly as before."
+    },
+    {
+      "id": "R5",
+      "text": "Header rows are not printed for json, yaml or name output.",
+      "quote": "Header rows are not printed for json, yaml or name."
+    },
+    {
+      "id": "R6",
+      "text": "An unsupported output format makes Complete fail with the exact allowed-formats error message.",
+      "quote": "unable to match a printer suitable for the output format \"foo\", allowed formats are: json,name,wide,yaml"
+    },
+    {
+      "id": "R7",
+      "text": "Validate no longer checks the output format but still rejects a bad sort-by with the exact message.",
+      "quote": "`Validate` no longer checks the output format."
+    },
+    {
+      "id": "R8",
+      "text": "APIResourceOptions drops Output and NoHeaders and gains PrintFlags and PrintObj (printers.ResourcePrinterFunc).",
+      "quote": "`APIResourceOptions` drops its `Output` and `NoHeaders` string/bool fields."
+    },
+    {
+      "id": "R9",
+      "text": "NewAPIResourceOptions returns options with a non-nil PrintFlags whose OutputFormat is non-nil.",
+      "quote": "`NewAPIResourceOptions` returns options with a non-nil `PrintFlags` whose `OutputFormat` is non-nil."
+    },
+    {
+      "id": "R10",
+      "text": "PrintFlags is an exported type created by NewPrintFlags with pointer fields OutputFormat and NoHeaders, and AddFlags registers --output/-o and --no-headers.",
+      "quote": "It registers the `--output/-o` and `--no-headers` flags through `AddFlags(cmd *cobra.Command)`"
+    },
+    {
+      "id": "R11",
+      "text": "The completion helper that lists resources by name keeps working with the new options.",
+      "quote": "The completion helper that lists resources by name must keep working with the new options."
+    },
+    {
+      "id": "R12",
+      "text": "The existing default, wide, name and other output formats remain supported alongside json and yaml.",
+      "quote": "in addition to the existing default, `wide` and `name` formats"
+    }
+  ],
+  "covers": [
+    [
+      "R4",
+      "R5",
+      "R6",
+      "R10",
+      "R12"
+    ],
+    [
+      "R4",
+      "R6",
+      "R7",
+      "R8",
+      "R9",
+      "R10",
+      "R11",
+      "R12"
+    ],
+    [
+      "R1",
+      "R2",
+      "R3",
+      "R5",
+      "R9"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

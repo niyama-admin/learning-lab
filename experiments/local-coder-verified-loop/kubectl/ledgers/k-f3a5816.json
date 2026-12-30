@@ -1,0 +1,77 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "NewAPIResourceFlags returns flags with Namespaced defaulting to true and a non-nil default PrintFlags.",
+      "quote": "which defaults Namespaced to true and creates default print flags"
+    },
+    {
+      "id": "R2",
+      "text": "AddFlags registers the print flags plus api-group, namespaced, verbs, sort-by, cached and categories with the same names, defaults and descriptions as before.",
+      "quote": "with the same names, defaults and descriptions as today"
+    },
+    {
+      "id": "R3",
+      "text": "ToOptions fails with the plain (non-usage) error text exactly `unexpected arguments: [foo]` when given positional args.",
+      "quote": "a plain error, not a usage error"
+    },
+    {
+      "id": "R4",
+      "text": "ToOptions returns printer-selection errors, such as an unknown output format \"foo\", starting with the unable-to-match-a-printer message.",
+      "quote": "unable to match a printer suitable for the output format \"foo\", allowed formats are:"
+    },
+    {
+      "id": "R5",
+      "text": "ToOptions copies the flag values into a new options value and records whether api-group and namespaced were explicitly set.",
+      "quote": "record whether api-group and namespaced were explicitly set"
+    },
+    {
+      "id": "R6",
+      "text": "ToOptions sets up the discovery client and printing.",
+      "quote": "set up the discovery client and printing"
+    },
+    {
+      "id": "R7",
+      "text": "Printing must not panic when NoHeaders is nil.",
+      "quote": "Printing must not panic when NoHeaders is nil."
+    },
+    {
+      "id": "R8",
+      "text": "NewCmdAPIResources uses the new flags type, and command output (table, wide, name, JSON, YAML, cache invalidation counts) stays unchanged.",
+      "quote": "produces the same table, wide, name, JSON and YAML output as before"
+    },
+    {
+      "id": "R9",
+      "text": "The NewAPIResourceOptions and Complete APIs are removed.",
+      "quote": "The `NewAPIResourceOptions` and `Complete` APIs are removed"
+    },
+    {
+      "id": "R10",
+      "text": "CompGetResourceList compiles and works using the new flags type.",
+      "quote": "`CompGetResourceList` compiles using the new flags type"
+    }
+  ],
+  "covers": [
+    [
+      "R1",
+      "R2"
+    ],
+    [
+      "R3",
+      "R4",
+      "R5",
+      "R6",
+      "R7"
+    ],
+    [
+      "R8",
+      "R9",
+      "R10"
+    ],
+    [
+      "R7"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

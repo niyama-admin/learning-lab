@@ -1,0 +1,51 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1398362,
+  "slices": [
+    {
+      "title": "Add PrintFlags with a printer for json, yaml, name, wide and the default table",
+      "instructions": "Work in pkg/cmd/apiresources/print_flags.go (a new file, package apiresources, with the Apache license header used by apiresources.go). Do not touch the options struct yet. First read pkg/cmd/apiresources/apiresources.go to see how rows and headers are printed today, because the new printer must produce byte-identical text.\n\nAdd the exported type PrintFlags with pointer fields OutputFormat *string and NoHeaders *bool. Also give it an unexported field holding a *genericclioptions.JSONYamlPrintFlags from k8s.io/cli-runtime/pkg/genericclioptions, created with genericclioptions.NewJSONYamlPrintFlags().\n\nAdd these functions:\n- NewPrintFlags() *PrintFlags. It sets OutputFormat to a pointer to the empty string and NoHeaders to a pointer to false.\n- (f *PrintFlags) AddFlags(cmd *cobra.Command). It registers the flags with cmd.Flags().BoolVar(f.NoHeaders, \"no-headers\", *f.NoHeaders, ...) and StringVarP(f.OutputFormat, \"output\", \"o\", *f.OutputFormat, ...). Reuse the existing help texts, but change the output help to say: Output format. One of: (json, name, wide, yaml).\n- (f *PrintFlags) AllowedFormats() []string. It returns the sorted list json,name,wide,yaml as a slice.\n- (f *PrintFlags) ToPrinter() (printers.ResourcePrinter, error). For json or yaml, delegate to the JSONYamlPrintFlags ToPrinter with that format. For \"\", \"wide\" and \"name\", return a table printer, described below. For any other value, return exactly fmt.Errorf(\"unable to match a printer suitable for the output format %q, allowed formats are: %s\", format, strings.Join(f.AllowedFormats(), \",\")).\n\nThe table printer is a printers.ResourcePrinterFunc, which has the signature func(obj runtime.Object, w io.Writer) error. It expects obj to be a *metav1.APIResourceList and returns an error otherwise. It builds its own tab writer with printers.GetNewTabWriter(w) and flushes it before returning. It prints rows from each resource's Name, ShortNames, Namespaced, Kind, Verbs, Categories, Group and Version fields. Compute the group-version text as Version when Group is empty, otherwise Group + \"/\" + Version. Use the same Fprintf formats as the current code:\n- name format: Name, with \".\"+Group appended when Group is non-empty.\n- wide format: the same seven tab-separated columns as today.\n- default format: the same five columns as today.\nPrint the header line (the same columns and tab joining as printContextHeaders) only when the format is \"\" or \"wide\" and *NoHeaders is false. Move no existing code in this slice. The printer may keep its own small header helper, and the old one in apiresources.go stays until the next slice.\n\nAdd tests in pkg/cmd/apiresources/apiresources_test.go, following the existing test style, with imports added as needed. Cover these cases: ToPrinter with format \"foo\" returns the exact error text; json and yaml return a non-nil printer; and printing a small hand-built APIResourceList with the default, wide and name formats and with no-headers gives the expected text. Compare against output strings shaped like those in TestAPIResourcesRun.",
+      "files": [
+        "pkg/cmd/apiresources/print_flags.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "PrintFlags, NewPrintFlags, AddFlags, AllowedFormats and ToPrinter exist in print_flags.go",
+        "ToPrinter(\"foo\") returns the exact required error message",
+        "The new printer tests pass and every existing test still passes",
+        "The package builds and nothing outside print_flags.go and the test file changed"
+      ]
+    },
+    {
+      "title": "Switch APIResourceOptions to PrintFlags and PrintObj, and update the completion helper",
+      "instructions": "This slice changes pkg/cmd/apiresources/apiresources.go, pkg/util/completion/completion.go and pkg/cmd/apiresources/apiresources_test.go together, because removing the old fields must keep the build green.\n\nIn apiresources.go, make these changes:\n- Remove the Output and NoHeaders fields from APIResourceOptions. Add PrintFlags *PrintFlags and PrintObj printers.ResourcePrinterFunc.\n- NewAPIResourceOptions must set PrintFlags: NewPrintFlags().\n- In NewCmdAPIResources, replace the two cmd.Flags() calls for no-headers and output with o.PrintFlags.AddFlags(cmd).\n- Validate no longer checks the output format. It keeps the sort-by check and its exact message. Remove the now-unused sets import only if nothing else uses it. RunAPIResources still uses sets, so it stays.\n- In Complete, keep the existing argument check, discovery client and Changed lines. Then call o.PrintFlags.ToPrinter(). If it returns an error, return that error unchanged. Otherwise set o.PrintObj to a printers.ResourcePrinterFunc that calls printer.PrintObj. Because the existing Complete tests pass no output flag, the default format must succeed.\n- In RunAPIResources, delete the tabwriter, the printContextHeaders call, the per-format switch and the printContextHeaders function. Keep the discovery, invalidation, filtering and sorting logic exactly as it is.\n- After sorting, build a *metav1.APIResourceList. It has TypeMeta Kind \"APIResourceList\" and APIVersion \"v1\" and no GroupVersion. For each sorted groupResource, copy its APIResource, then set Group to r.APIGroup and Version to the version of the parsed group version. Because groupResource only stores the group and the group-version string, add a field APIVersion string to groupResource, set from gv.Version at the append site, and use that field. APIGroupVersion may then be removed if it is unused.\n- Call o.PrintObj(list, o.Out). Append any error to errs, and keep the aggregate return at the end.\n- Drop the imports that become unused, such as io and tabwriter use. Keep strings, which the sorting code needs.\n\nIn pkg/util/completion/completion.go, function compGetResourceList, set *o.PrintFlags.OutputFormat = \"name\" before calling o.Complete. The old code set Output after Complete. Complete now builds the printer, so the format must be set first. Remove the old o.Output line. Leave Cached and Verbs as they are.\n\nIn apiresources_test.go, remove the \"invalid output\" case from TestAPIResourcesValidate. In TestAPIResourcesComplete, add a case that sets *o.PrintFlags.OutputFormat = \"foo\" and calls Complete with no args. It must fail with exactly: unable to match a printer suitable for the output format \"foo\", allowed formats are: json,name,wide,yaml. All TestAPIResourcesRun expectations must stay unchanged and pass.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources.go",
+        "pkg/util/completion/completion.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "APIResourceOptions has no Output or NoHeaders fields and has PrintFlags and PrintObj",
+        "Complete returns the exact unsupported-format error for \"foo\"",
+        "Validate still returns the sort-by error and ignores the output format",
+        "completion.go sets the name format before Complete and the whole repo builds",
+        "All existing TestAPIResourcesRun cases still produce byte-identical output"
+      ]
+    },
+    {
+      "title": "Test json and yaml output and the new defaults, and update the help examples",
+      "instructions": "First read pkg/cmd/apiresources/apiresources_test.go and the example text at the top of pkg/cmd/apiresources/apiresources.go as the earlier slices left them.\n\nIn apiresources.go, add two lines to apiresourcesExample in the existing style: one for printing as JSON (kubectl api-resources -o json) and one for YAML (kubectl api-resources -o yaml). Change nothing else in that file.\n\nIn apiresources_test.go, add tests:\n- TestNewAPIResourceOptions checks that NewAPIResourceOptions returns a non-nil PrintFlags whose OutputFormat is non-nil.\n- Add a new test, TestAPIResourcesRunStructured. Reuse the fake discovery client data from TestAPIResourcesRun, by either extracting it into a small helper func in the test file or duplicating the slice of lists. Use the same flow as TestAPIResourcesRun: build the command, set the output flag, and run it with cmd.Run into a test IOStreams buffer.\n- For \"-o json\", unmarshal the output with encoding/json into a metav1.APIResourceList. Assert that Kind is \"APIResourceList\" and APIVersion is \"v1\". Assert that the resources, in sorted order (bars, foos, bazzes), equal the expected APIResource values with Group and Version set: bars and foos have Group \"\" and Version \"v1\", and bazzes has Group \"somegroup\" and Version \"v1\". Compare with reflect.DeepEqual or apiequality.Semantic.DeepEqual.\n- For \"-o yaml\", unmarshal with sigs.k8s.io/yaml and assert the same list.\n- Assert that neither output contains the header text NAME.\n- Add one more case combining \"-o json\" with the \"api-group\" flag set to somegroup, asserting that only bazzes is returned.\n- Confirm that dc.Invalidations is 1 in these cases.",
+      "files": [
+        "pkg/cmd/apiresources/apiresources.go",
+        "pkg/cmd/apiresources/apiresources_test.go"
+      ],
+      "doneWhen": [
+        "JSON and YAML outputs unmarshal to an APIResourceList with kind APIResourceList, apiVersion v1, and Group and Version set",
+        "A test confirms NewAPIResourceOptions returns non-nil PrintFlags and OutputFormat",
+        "The help examples mention -o json and -o yaml",
+        "All tests in the package pass"
+      ]
+    }
+  ]
+}

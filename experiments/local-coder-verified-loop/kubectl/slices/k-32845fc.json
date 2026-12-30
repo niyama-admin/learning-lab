@@ -1,0 +1,91 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.23769259999999998,
+  "slices": [
+    {
+      "title": "Export CompletionFunc type and CompGetResourceList with verbs",
+      "instructions": "Only edit pkg/util/completion/completion.go. First, add an exported type with the doc comment 'CompletionFunc is the signature of a cobra ValidArgsFunction': type CompletionFunc func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective). Do not change the existing functions that return the long func type. Second, rename the unexported compGetResourceList (near line 317) to CompGetResourceList and change its signature to CompGetResourceList(restClientGetter genericclioptions.RESTClientGetter, cmd *cobra.Command, toComplete string, verbs ...string) []string. Inside, replace the hard-coded o.Verbs = []string{\"get\"} with o.Verbs = verbs. With no verbs, o.Verbs is empty and every resource is listed. Update the two existing callers in resourceTypeAndNameCompletionFunc (around lines 382 and 399) to call CompGetResourceList(f, cmd, toComplete, \"get\") so behaviour is unchanged. Update the doc comment to say it filters by the given verbs and lists all resources when none are given. Add no new tests. Existing tests must still pass.",
+      "files": [
+        "pkg/util/completion/completion.go"
+      ],
+      "doneWhen": [
+        "CompletionFunc type is exported from pkg/util/completion",
+        "CompGetResourceList is exported, variadic in verbs, and compGetResourceList no longer exists",
+        "Both existing callers pass \"get\" and behave as before",
+        "go build ./... and the existing tests in pkg/util/completion and pkg/cmd pass"
+      ]
+    },
+    {
+      "title": "Create explain completion skeleton, wire it in, and complete resource names",
+      "instructions": "Create pkg/cmd/explain/completion.go (package explain, with the usual Apache license header copied from explain.go). Add resourceFieldCompletionFunc(restClientGetter genericclioptions.RESTClientGetter, apiVersion func() string) completion.CompletionFunc, importing k8s.io/kubectl/pkg/util/completion and k8s.io/cli-runtime/pkg/genericclioptions. The returned func has the signature (cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective). Behaviour for this slice: if len(args) > 0 or strings.Contains(toComplete, \"..\"), return nil and cobra.ShellCompDirectiveNoFileComp. If toComplete contains no \".\", call completion.CompGetResourceList(restClientGetter, cmd, toComplete, \"get\"), append \".\" to each result, and return them with cobra.ShellCompDirectiveNoFileComp|cobra.ShellCompDirectiveNoSpace; if the list is empty, return it with just NoFileComp. If toComplete contains a dot, for now return nil with NoFileComp (later slices fill this in). Keep apiVersion unused for now, with a blank or underscore use so it compiles. In pkg/cmd/explain/explain.go, in NewCmdExplain, set ValidArgsFunction on the cobra.Command to resourceFieldCompletionFunc(f, func() string { return flags.APIVersion }). The factory f already satisfies RESTClientGetter. Create pkg/cmd/explain/completion_test.go (package explain). Follow explain_test.go: build cmdtesting.NewTestFactory().WithNamespace(\"test\"), defer tf.Cleanup(), and set tf.OpenAPIV3ClientFunc as in TestExplainOpenAPIV3 (using clienttestutil.NewFakeOpenAPIV3Server on testdata/openapi/v3). Also set the fake RESTMapper/discovery that those tests use. Add a small helper in the test file, for example newCompletionTestFactory(t) returning the factory, which later slices will reuse. Tests: a prior argument returns empty with NoFileComp; input \"pods..x\" returns empty with NoFileComp; input \"pod\" returns a list in which every entry ends in \".\" and which contains \"pods.\", with the directive NoFileComp|NoSpace. Make sure the factory discovery lists pods, otherwise assert only on the suffix and directive.",
+      "files": [
+        "pkg/cmd/explain/completion.go",
+        "pkg/cmd/explain/explain.go",
+        "pkg/cmd/explain/completion_test.go"
+      ],
+      "doneWhen": [
+        "explain command has ValidArgsFunction set to resourceFieldCompletionFunc with an apiVersion closure over flags.APIVersion",
+        "Prior-arg and '..' inputs return empty with NoFileComp",
+        "Input with no dot returns dot-suffixed resource names with NoFileComp|NoSpace",
+        "New tests pass and existing explain tests still pass"
+      ]
+    },
+    {
+      "title": "Complete child fields from the OpenAPI v3 schema (objects via $ref/allOf)",
+      "instructions": "Edit pkg/cmd/explain/completion.go and pkg/cmd/explain/completion_test.go. Replace the 'dot present' placeholder branch. Split toComplete at its last dot: prefix = everything before it, partial = everything after it. Parse prefix like Run does when no --api-version is set: restClientGetter.ToRESTMapper(), then explain.SplitAndParseResourceRequestWithMatchingPrefix(prefix, mapper) from k8s.io/kubectl/pkg/explain; it returns the GVR and the fieldsPath. On any error return nil with NoFileComp. Resolve the kind with mapper.KindFor(gvr), falling back to mapper.KindFor(gvr.GroupResource().WithVersion(\"\")) as renderOpenAPIV2 in explain.go does. Load the schema: restClientGetter.ToDiscoveryClient() then .OpenAPIV3().Paths(). The key is \"api/<version>\" for an empty group, otherwise \"apis/<group>/<version>\". Call .Schema(runtime.ContentTypeJSON) and json.Unmarshal into map[string]interface{}. Any error gives nil with NoFileComp. Add small unexported helpers, each with a one-line comment. (a) findKindSchema(doc map[string]interface{}, gvk schema.GroupVersionKind) map[string]interface{}: scan components.schemas and return the entry whose \"x-kubernetes-group-version-kind\" list has an item with matching group, version and kind. (b) resolveSchema(doc, s map[string]interface{}) map[string]interface{}: if s has \"$ref\" of the form \"#/components/schemas/NAME\", look it up and repeat. If s has \"allOf\" with exactly one element, resolve that element. Loop with a depth cap (e.g. 20) to avoid cycles. (c) childSchema(doc, s, name) (map[string]interface{}, bool): resolve s, then return properties[name]. Walk fieldsPath from the kind schema with childSchema, returning nil with NoFileComp if any step is missing. For this slice, a step through an array should not be followed (arrays come in the next slice). At the end resolve the final schema and read its \"properties\". For each property name with strings.HasPrefix(name, partial), build the completion prefix+\".\"+name. Add a trailing \".\" only if the resolved property schema has a non-empty \"properties\" map (a plain object). Sort the names, return them with NoFileComp, and add NoSpace if any ends in \".\". Do not handle arrays, maps, group-qualified names or api-version yet. Tests, reusing the factory helper from the previous slice: \"pods.meta\" returns [\"pods.metadata.\"] with NoFileComp|NoSpace; \"pods.metadata.na\" returns [\"pods.metadata.name\", \"pods.metadata.namespace\"] with NoFileComp only; \"pods.metadata.name.\" returns empty with NoFileComp; \"nosuchthing.x\" returns empty.",
+      "files": [
+        "pkg/cmd/explain/completion.go",
+        "pkg/cmd/explain/completion_test.go"
+      ],
+      "doneWhen": [
+        "pods.meta completes to pods.metadata. with NoFileComp|NoSpace",
+        "Leaf string fields complete without a trailing dot and without NoSpace",
+        "Unknown resources, missing fields or schema errors return an empty list with NoFileComp",
+        "New and existing tests pass"
+      ]
+    },
+    {
+      "title": "Arrays, maps, primitives and ordering",
+      "instructions": "Edit pkg/cmd/explain/completion.go and pkg/cmd/explain/completion_test.go only. Add an unexported helper isExpandable(doc, s map[string]interface{}) bool: resolve s with resolveSchema. It is true if the result has a non-empty \"properties\" map, or if its \"type\" is \"array\" and its \"items\" schema, after resolveSchema, is itself expandable (arrays of objects). Maps (a schema with additionalProperties and no properties, as used by nodeSelector) and primitives are not expandable. Use isExpandable in place of the plain-object check from the previous slice. Make the walk over fieldsPath step through arrays: in the path walk, if the resolved schema is an array, replace it with its resolved \"items\" schema before looking up the next property. Do the same before reading \"properties\" at the final step, so \"pods.spec.containers.\" lists container fields. Maps are never walked into: a step on a map-typed field finds no properties and yields nothing. Ordering: build two lists, expandable names (with the trailing \".\") and leaf names. Sort each with sort.Strings, and return the expandable list followed by the leaf list. NoSpace is added only when the expandable list is non-empty. Tests: \"pods.spec.con\" returns exactly [\"pods.spec.containers.\"] with NoFileComp|NoSpace; \"pods.spec.nodeSelector.\" returns empty with NoFileComp; \"pods.spec.containers.na\" returns [\"pods.spec.containers.name\"] with NoFileComp only; a case listing pods.spec.n (nodeName, nodeSelector, both leaves, sorted) with no NoSpace; a case with prefix pods.spec.c where an expandable entry like containers. appears before leaf entries like clusterName or others if present. Look in testdata/openapi/v3/api/v1.json to pick real field names for the ordering case, and assert on what is actually there.",
+      "files": [
+        "pkg/cmd/explain/completion.go",
+        "pkg/cmd/explain/completion_test.go"
+      ],
+      "doneWhen": [
+        "pods.spec.con returns exactly [pods.spec.containers.] with NoFileComp|NoSpace",
+        "pods.metadata.name. and pods.spec.nodeSelector. return an empty list with NoFileComp",
+        "Expandable entries are listed sorted before sorted leaves",
+        "NoSpace is set only if at least one completion is expandable",
+        "All tests pass"
+      ]
+    },
+    {
+      "title": "Offer group-qualified resource names",
+      "instructions": "Edit pkg/cmd/explain/completion.go and pkg/cmd/explain/completion_test.go only. In the dot-present branch, when apiVersion() is empty, also offer group-qualified resource names. Get them with completion.CompGetResourceList(restClientGetter, cmd, \"\") with no verbs, which returns names like \"deployments.apps\" and \"horizontalpodautoscalers.autoscaling\". Keep only names that contain a dot, append \".\" to each, and keep those with strings.HasPrefix(candidate, toComplete). Skip duplicates (a name may be listed once per version), for example with a map[string]bool seen set, and skip any candidate already in the result. Append them after the field completions, sorted among themselves. This must work even when the field lookup fails or finds no fields. For example, \"deployments.app\" must still reach the group-name step, so restructure the function so that the field step returns a slice (possibly empty) instead of returning early. Group names count as expandable for the NoSpace rule, since they end in \".\". Final directive: NoFileComp, plus NoSpace if any completion ends in \".\". Be careful that the field step must not turn a failed parse into an early return that skips group names. Tests: \"horizontalpodautoscalers.a\" returns [\"horizontalpodautoscalers.apiVersion\", \"horizontalpodautoscalers.autoscaling.\"] with NoFileComp|NoSpace; \"deployments.app\" returns [\"deployments.apps.\"]; a name that appears under several versions is returned once. The test factory's discovery or RESTMapper fake must list these resources. If the existing helper does not provide horizontalpodautoscalers and deployments, extend its fake resource list, since apiresources reads discovery via ToDiscoveryClient.",
+      "files": [
+        "pkg/cmd/explain/completion.go",
+        "pkg/cmd/explain/completion_test.go"
+      ],
+      "doneWhen": [
+        "horizontalpodautoscalers.a returns [horizontalpodautoscalers.apiVersion, horizontalpodautoscalers.autoscaling.] with NoFileComp|NoSpace",
+        "Group-qualified names are offered once each and only when the prefix matches",
+        "Earlier slice tests still pass"
+      ]
+    },
+    {
+      "title": "Support --api-version",
+      "instructions": "Edit pkg/cmd/explain/completion.go and pkg/cmd/explain/completion_test.go only. Read v := apiVersion() once at the start of the dot-present branch. If v is non-empty: (1) skip the group-qualified names step from the previous slice. (2) Parse prefix with explain.SplitAndParseResourceRequest(prefix, mapper) instead of the matching-prefix variant, as Run does. (3) Call schema.ParseGroupVersion(v) from k8s.io/apimachinery/pkg/runtime/schema. On error (for example \"a/b/c\") return nil with NoFileComp. (4) Override gvr.Group and gvr.Version with the parsed values. Resolve the kind from the unmodified GVR as before. Then build the gvk as parsed.WithKind(kind) so the schema is looked up for that group/version. (5) If the Paths() map has no entry for the resulting path, or findKindSchema finds nothing, return nil with NoFileComp (unserved version). Keep the path-key logic in one shared helper, for example openAPIPathFor(gv schema.GroupVersion) string, used by both branches. Tests: apiVersion \"autoscaling/v1\" with \"horizontalpodautoscalers.spec.t\" returns exactly [\"horizontalpodautoscalers.spec.targetCPUUtilizationPercentage\"] with NoFileComp only; apiVersion \"apps/v1\" with \"deployments.app\" returns empty; apiVersion \"a/b/c\" with \"deployments.spec.\" returns empty with NoFileComp; apiVersion \"example.com/v9\" returns empty. Pass apiVersion as a func returning a string literal in each test. Finally re-run the earlier tests, which pass func() string { return \"\" }, to confirm they are unchanged.",
+      "files": [
+        "pkg/cmd/explain/completion.go",
+        "pkg/cmd/explain/completion_test.go"
+      ],
+      "doneWhen": [
+        "autoscaling/v1 with horizontalpodautoscalers.spec.t returns only horizontalpodautoscalers.spec.targetCPUUtilizationPercentage",
+        "apps/v1 with deployments.app returns nothing, and malformed or unserved versions return nothing with NoFileComp",
+        "Without --api-version all earlier behaviour is unchanged",
+        "All tests pass"
+      ]
+    }
+  ]
+}

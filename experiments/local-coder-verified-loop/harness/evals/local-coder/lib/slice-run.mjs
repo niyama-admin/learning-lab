@@ -1,10 +1,11 @@
 // One story done as a chain of small slices: a planner splits it from the story and the old code, then the coder does the slices in
 // order in one workspace, each in a fresh conversation. Only the finished workspace is graded; the planner never sees the hidden tests.
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { askReading, runAgentTask } from './agent-run.mjs';
+import { deterministicGate, ledgerNote, restore, snapshot } from './deterministic-tools.mjs';
 import { gradeWorkspace } from './grade.mjs';
 import { prepareWorkspace, toolEnvironment } from './workspace.mjs';
 
@@ -170,39 +171,78 @@ export async function planSlices({ task, suiteDir, model, style = 'size', comman
 export const planDirectory = (suite, model, style = 'size') => (style === 'behaviour' ? `${suite}--${model.replace(/[^a-z0-9.-]+/gi, '-')}-behaviour` : model === 'mechanical' ? `${suite}--mechanical` : isLocalPlanner(model) ? `${suite}--${model.replace(/[^a-z0-9.-]+/gi, '-')}` : suite);
 
 /** The story as the coder gets it for one slice. The whole story stays in the brief so the slices agree on names. */
-export function sliceTask(task, slices, index, { maxTurns }) {
+export function sliceTask(task, slices, index, { maxTurns, ledger = null, covers = [], gate = null, retryNote = '' }) {
   const slice = slices[index];
   return { ...task,
     brief: [task.brief, '', `# Your part now: slice ${index + 1} of ${slices.length}, ${slice.title}`,
       `Do only this slice. Earlier slices are already in the code; later ones are not your job.${index ? ' If an earlier slice left the build broken, fix that first.' : ''}`,
-      '', slice.instructions].join('\n'),
+      '', slice.instructions, ...(covers.length ? ['', ledgerNote(ledger, covers)] : []), ...(retryNote ? ['', retryNote] : [])].join('\n'),
+    ...(gate ? { gate } : {}),
     acceptanceCriteria: slice.doneWhen,
     planPaths: slice.files,
     requireTest: slice.files.some((file) => /_test\.|\.test\./.test(file)),
     maxTurns, timeLimitSeconds: 2400 };
 }
 
-export async function runSliced({ task, suiteDir, suite, model, repeat, plan, written = null, turnsPerSlice = 80, baseUrl, reasoningEffort, log = () => {}, run = runAgentTask }) {
+/** Whether the story's build command still passes: a slice that ran out of turns on a broken build is not worth carrying forward. */
+function buildsClean(task, project) {
+  const command = task.validation.find((item) => item.id === 'go-build');
+  if (!command) return true;
+  const result = spawnSync(command.executable, command.arguments, { cwd: join(project, command.workingDirectory ?? '.'), env: toolEnvironment(task.env), encoding: 'utf8', timeout: (command.timeoutSeconds ?? 300) * 1000 });
+  return result.status === 0;
+}
+
+/** The whole story again, over what the slices left, with what the automatic checks found. */
+export const gateFinishTask = (task, problems, ledger, { maxTurns }) => ({ ...task,
+  brief: [task.brief, '', '# Where things stand', 'Earlier steps have already written this story in the code. Automatic checks of the finished change found the problems below. Do not rewrite what works; fix exactly these.',
+    ...problems.map((problem) => `- ${problem}`), ...(ledger ? ['', ledgerNote(ledger, ledger.requirements.map((item) => item.id))] : [])].join('\n'),
+  maxTurns, timeLimitSeconds: 3600 });
+
+export async function runSliced({ task, suiteDir, suite, model, repeat, plan, written = null, tools = false, toolOptions = {}, ledger = null, turnsPerSlice = 80, baseUrl, reasoningEffort, log = () => {}, run = runAgentTask }) {
   const workspace = prepareWorkspace({ suiteDir, task });
-  const started = Date.now();
+  const started = performance.now();
   try {
     const records = [];
+    const labels = [];
+    const state = { mutated: new Set() };
+    const moduleDir = task.validation.find((item) => item.id === 'go-test')?.workingDirectory ?? '.';
+    const gateFor = (covers, options = {}) => ({ project }) => deterministicGate({ project, env: toolEnvironment(task.env), moduleDir, ledger, covers, options: { ...toolOptions, ...options }, state });
     for (let index = 0; index < plan.slices.length; index += 1) {
-      const record = await run({ task: sliceTask(task, plan.slices, index, { maxTurns: turnsPerSlice }), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
-      records.push(record);
+      const covers = tools ? (ledger?.covers?.[index] ?? []) : [];
+      const options = (retryNote = '') => ({ maxTurns: turnsPerSlice, retryNote, ...(tools ? { ledger, covers, gate: gateFor(covers) } : {}) });
+      const saved = tools ? snapshot(workspace.project) : null;
+      let record = await run({ task: sliceTask(task, plan.slices, index, options()), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
       log({ slice: index + 1, of: plan.slices.length, turns: record.turns, endReason: record.endReason });
+      // A slice that ran out of turns or time on a broken build is thrown away and done once more, smaller, instead of being built on.
+      if (tools && !['settled', 'final_answer'].includes(record.endReason) && !buildsClean(task, workspace.project)) {
+        records.push(record); labels.push(`${plan.slices[index].title} (discarded)`);
+        restore(workspace.project, saved);
+        record = await run({ task: sliceTask(task, plan.slices, index, options('A first attempt at this slice ran out of turns and left the code not building, so it was thrown away. Make the smallest change that does the slice and builds; skip anything the slice does not need.')), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
+        log({ slice: index + 1, of: plan.slices.length, retry: true, turns: record.turns, endReason: record.endReason });
+      }
+      records.push(record); labels.push(plan.slices[index].title);
     }
     if (written) {
       const record = await run({ task: finishTask(task, written, { maxTurns: 120 }), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
-      records.push(record);
+      records.push(record); labels.push('Finish against the acceptance test');
       log({ slice: 'finish', of: plan.slices.length, turns: record.turns, endReason: record.endReason });
+    }
+    // The whole change is checked once more: every rule tagged, added lines run, conditions that matter. What it finds goes back for up to two rounds.
+    if (tools) {
+      for (let round = 1; round <= 2; round += 1) {
+        const { problems, detail } = gateFor((ledger?.requirements ?? []).map((item) => item.id))({ project: workspace.project });
+        log({ gate: round, problems: problems.length, ...detail });
+        if (!problems.length) break;
+        const record = await run({ task: gateFinishTask(task, problems, ledger, { maxTurns: 100 }), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
+        records.push(record); labels.push(`Fix what the final checks found (round ${round})`);
+      }
     }
     const sum = (name) => records.reduce((total, record) => total + (record[name] ?? 0), 0);
     return { kind: 'task', model, task: task.id, family: task.family, repeat, ...gradeWorkspace({ task, suiteDir, project: workspace.project }),
       turns: sum('turns'), toolCalls: sum('toolCalls'), toolErrors: sum('toolErrors'), protocolErrors: sum('protocolErrors'), continuations: sum('continuations'), proxy: {},
       tokens: records.reduce((total, { tokens }) => ({ prompt: total.prompt + tokens.prompt, completion: total.completion + tokens.completion }), { prompt: 0, completion: 0 }),
-      endReason: records.at(-1).endReason, seconds: Math.round((Date.now() - started) / 100) / 10,
-      planner: plan.planner, acceptance: Boolean(written), slices: records.map((record, index) => ({ title: plan.slices[index]?.title ?? 'Finish against the acceptance test', turns: record.turns, endReason: record.endReason, seconds: record.seconds })),
+      endReason: records.at(-1).endReason, seconds: Math.round((performance.now() - started) / 100) / 10,
+      planner: plan.planner, acceptance: Boolean(written), tools, slices: records.map((record, index) => ({ title: labels[index], turns: record.turns, endReason: record.endReason, seconds: record.seconds })),
       trace: records.flatMap((record, index) => record.trace.map((turn) => ({ ...turn, slice: index + 1 }))) };
   } finally { workspace.cleanup(); }
 }

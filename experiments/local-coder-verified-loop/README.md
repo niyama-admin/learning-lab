@@ -1,6 +1,6 @@
 # Local coding model with a verified agent loop
 
-**Status:** harness and results published; the test set is private and is not included. A suite built from an open-source repository, which anyone can rerun, is in progress.
+**Status (30 December 2026):** harness, results and a public suite are published; the private stories' tests are not included. The kubectl suite in [`kubectl/`](kubectl/) can be rebuilt and rerun by anyone. Large-story runs with the deterministic tools are in progress.
 
 **Paper:** [`PAPER.md`](PAPER.md) is the full write-up; this README is the short version with the data.
 
@@ -46,6 +46,20 @@ Reading (judgment): on small changes the loop helps the local coder (about 4 mor
 
 Reading (judgment): the gap opens on larger changes, and what closes part of it is a good plan for the coder to follow in small slices. Planning with Sonnet cost about $0.69 a story at list price; Sonnet doing the whole story costs about $1.40. Acceptance tests written before coding and required to pass: a promising signal on six stories, one attempt each (see the paper); not yet a result.
 
+### Medium changes: kubectl (public, 28 stories, one attempt each)
+
+Per-story rows for every arm: [`kubectl/results.csv`](kubectl/results.csv). Stories, commits and briefs: [`kubectl/stories.json`](kubectl/stories.json). Slice plans and requirement ledgers for the 12 first-try misses: [`kubectl/slices/`](kubectl/slices/) and [`kubectl/ledgers/`](kubectl/ledgers/).
+
+| Arm | Stories | Right |
+| --- | --- | --- |
+| Claude Sonnet 5.5, own tools | 28 | 26 |
+| Local coder, loop on, unsliced, first try | 28 | 16 |
+| Local coder, unsliced, second try on the 12 first-try misses | 12 | 7 (23 of 28 within two tries) |
+| Local coder, Sonnet slices, plain (paused) | 4 of the 12 | 3 |
+| Local coder, Sonnet slices plus deterministic tools | 12 (two first attempts discarded for machine sleep or an unavailable model, then rerun) | 10 (8 counting the discarded first attempts) |
+
+Reading (judgment): on these stories the tools arm is level with Sonnet (10 of 12, and the same two stories missed), but 10 against 7 on 12 stories is not statistically solid (Fisher exact p about 0.4 two-sided), and the plain sliced control covers only 4 stories, so the tools cannot yet be told apart from the slicing.
+
 ## What is not included, and why
 
 The stories' hidden tests, reference solutions, briefs and plans are code and product text from a private repository, so they are not published. That is why this folder cannot yet be used to reproduce the numbers; it can only be audited for method. The next step is to build a suite of the same shape from an open-source Go repository's merged history using `harness/evals/replay/make-suite.mjs`, run the same arms, and publish that suite so the results can be reproduced.
@@ -57,6 +71,7 @@ The stories' hidden tests, reference solutions, briefs and plans are code and pr
 - `evals/local-coder/run-eval.mjs`: runs a suite. Flags include `--no-checks`, `--slices <planner>`, `--max-turns`, `--acceptance`, `--thinking`.
 - `evals/local-coder/lib/`: agent loop, grading, slicing (`slice-run.mjs`), workspaces, statistics.
 - `evals/replay/make-suite.mjs`: builds a suite from a repository mirror and a list of merged changes.
+- `evals/local-coder/lib/deterministic-tools.mjs`, `write-ledger.mjs` (flag `--tools all|tags`): requirement ledger, tagged tests, coverage of added lines, mutation check, restore of a broken slice, final check. Unit tests in `harness/test/`.
 - `evals/local-coder/write-acceptance.mjs`: writes an acceptance test per story with a stronger model, keeping only tests that build and fail on the old code.
 - `src/runtime/`, `openhands-tools/`: the model proxy, conversation setup and tool executors the loop uses.
 

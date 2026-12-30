@@ -100,14 +100,14 @@ export async function askReading({ task, workspace, prompt, model, baseUrl, maxi
   localModels.add(model);
   const token = 'e'.repeat(40);
   const proxy = createOpenHandsModelProxy({ sessionToken: token, provider: 'ollama', model, maxOutputTokens: 16_000, ollamaBaseUrl: baseUrl, providerRetryDelayMs: 500, reasoningEffort, fetchImpl });
-  const started = Date.now();
+  const started = awake();
   const bridge = startBridge({ env: task.env, root: workspace.root, config: { allowedReadPaths: [...new Set([...(task.readPaths ?? []), ...task.ownedPaths])], allowedWritePaths: task.ownedPaths, validationCommands: task.validation, readOutputChars: readOutputCharsByModel[model] ?? null } });
   const tools = toolsSchema.filter((tool) => readingTools.includes(tool.function.name));
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }];
   let failures = 0;
   try {
     for (let turn = 1; turn <= maximumTurns; turn += 1) {
-      if (Date.now() - started > maximumMilliseconds) throw new Error('planner_time_cap');
+      if (awake() - started > maximumMilliseconds) throw new Error('planner_time_cap');
       if (turn === maximumTurns - 3) messages.push({ role: 'user', content: 'Stop reading now and reply with the JSON.' });
       const { status, body } = await complete({ proxy, token, model, messages, tools });
       const message = body?.choices?.[0]?.message;
@@ -141,6 +141,9 @@ export function fixerMessage(problems) {
   ].join('\n');
 }
 
+// Time that does not run while the machine sleeps: a closed lid is not slow work, so it must not trip a time limit or look like an unavailable model.
+const awake = () => performance.now();
+
 export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseUrl, defectReview = null, fixer = null, context = '', reasoningEffort = null, hosted = null, checks = true, workspace: shared = null, graded = true, log = () => {} }) {
   localModels.add(model);
   const workspace = shared ?? prepareWorkspace({ suiteDir, task });
@@ -154,7 +157,7 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
     appendFileSync(join(workspace.project, '.git', 'info', 'exclude'), `\n/${task.visibleFile.path}\n`);
   }
   const token = 'e'.repeat(40);
-  const started = Date.now();
+  const started = awake();
   let activeModel = model;
   // A hosted baseline gets the same tools, turns and history budget as the local coder; only the model differs.
   let proxy = hosted ? createOpenHandsModelProxy({ sessionToken: token, provider: 'digitalocean', model, modelAccessKey: hosted.accessKey, evalModels: [model], hostedContextTokens: 262_144, maxOutputTokens: 8000, providerRetryDelayMs: 10_000, fetchImpl: hosted.fetchImpl ?? fetch }) : createOpenHandsModelProxy({ sessionToken: token, provider: 'ollama', model, maxOutputTokens: 8000, ollamaBaseUrl: baseUrl, providerRetryDelayMs: 500, reasoningEffort });
@@ -176,6 +179,18 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
   const nextFindings = defectReview ? defectRounds(defectReview, fixer ? { maximumRounds: 1 } : {}) : null;
   let beforeReview = null;
   const reviews = [];
+  // Deterministic checks (requirement tags, coverage of added lines, mutation) run when the coder has settled; their problems go back to the same conversation.
+  let gateRounds = 0;
+  const gateBack = async () => {
+    if (!checks || !task.gate || gateRounds >= (task.gateRounds ?? 2)) return false;
+    const { problems, detail } = await task.gate({ project: workspace.project });
+    trace.push({ gate: detail, problems: problems.length });
+    if (!problems.length) return false;
+    gateRounds += 1;
+    passedSinceEdit.clear();
+    messages.push({ role: 'user', content: continuationMessage(problems) });
+    return true;
+  };
   const sentBack = async () => {
     if (!nextFindings) return false;
     readChanges(workspace.project);
@@ -191,22 +206,28 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
     messages.length = 0;
     messages.push({ role: 'system', content: SYSTEM }, { role: 'user', content: [initialMessage(request, suite.policy ?? ''), fixerMessage(problems)].join('\n\n') });
     maxTurns = stats.turns + maximumFixerTurns;
-    deadline = Math.max(deadline, Date.now() + fixerMilliseconds);
+    deadline = Math.max(deadline, awake() + fixerMilliseconds);
     return true;
   };
   let fixerUse = null;
+  let sleptMs = 0;
   let deadline = started + (task.timeLimitSeconds ?? 1500) * 1000;
   try {
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       if (fixerUse && stats.turns >= maxTurns) break;
-      if (Date.now() > deadline) { endReason = 'time_cap'; break; }
-      const modelStarted = Date.now();
+      if (awake() > deadline) { endReason = 'time_cap'; break; }
+      const modelStarted = awake();
+      const wallStarted = Date.now();
       const { status, body, events } = await complete({ proxy, token, model: activeModel, messages, tools });
-      const modelMs = Date.now() - modelStarted;
+      const modelMs = awake() - modelStarted;
+      const sleptThisTurn = Math.max(0, (Date.now() - wallStarted) - modelMs);
+      if (sleptThisTurn > 30_000) sleptMs += sleptThisTurn;
       const trimEvent = events.find((event) => event.event === 'openhands_proxy_history_trimmed');
       for (const [name, count] of Object.entries(countProxyEvents(events))) stats.proxy[name] = (stats.proxy[name] ?? 0) + count;
       const message = body?.choices?.[0]?.message;
       if (status !== 200 || !message) {
+        // A request that failed because the machine slept in the middle of it is tried again, not counted.
+        if (sleptThisTurn > 30_000) { trace.push({ turn, slept: Math.round(sleptThisTurn / 1000) }); await new Promise((resolve) => setTimeout(resolve, 15_000)); continue; }
         consecutiveFailures += 1;
         trace.push({ turn, llmError: status, detail: short(body?.error?.detail ? JSON.stringify(body.error.detail) : body?.error?.code) });
         if (consecutiveFailures >= 3) { endReason = 'llm_unavailable'; break; }
@@ -228,6 +249,7 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
           reasoningChars: String(message.reasoning ?? message.reasoning_content ?? '').length, promptTokens: body.usage?.prompt_tokens ?? 0, modelMs });
         if (checks && gaps.length && continuations < maximumContinuations) { continuations += 1; messages.push({ role: 'user', content: continuationMessage(gaps) }); continue; }
         if (!gaps.length && await sentBack()) continue;
+        if (!gaps.length && await gateBack()) continue;
         endReason = 'final_answer';
         break;
       }
@@ -258,6 +280,7 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
       trace.push(turnTrace);
       if (task.validation.every((command) => passedSinceEdit.has(command.id))) {
         if (await sentBack()) continue;
+        if (await gateBack()) continue;
         endReason = 'settled';
         break;
       }
@@ -274,6 +297,6 @@ export async function runAgentTask({ task, suiteDir, suite, model, repeat, baseU
     }
     if (visible) rmSync(visible, { force: true });
     const grade = graded ? gradeWorkspace({ task, suiteDir, project: workspace.project }) : {};
-    return { kind: 'task', model, task: task.id, family: task.family, repeat, ...grade, ...stats, endReason, continuations, ...(nextFindings ? { reviews, beforeReview: beforeReview ?? { score: grade.score, success: grade.success, components: grade.components } } : {}), seconds: Math.round((Date.now() - started) / 100) / 10, trace, ...(fixerUse ? { fixer: { ...fixerUse, checksPassed: fixerChecksPassed }, kept: fixerChecksPassed ? { score: grade.score, success: grade.success, components: grade.components } : beforeReview } : {}) };
+    return { kind: 'task', model, task: task.id, family: task.family, repeat, ...grade, ...stats, endReason, asleepSeconds: Math.round(sleptMs / 1000), continuations, ...(nextFindings ? { reviews, beforeReview: beforeReview ?? { score: grade.score, success: grade.success, components: grade.components } } : {}), seconds: Math.round((Date.now() - started) / 100) / 10, trace, ...(fixerUse ? { fixer: { ...fixerUse, checksPassed: fixerChecksPassed }, kept: fixerChecksPassed ? { score: grade.score, success: grade.success, components: grade.components } : beforeReview } : {}) };
   } finally { bridge.stop(); if (!shared) workspace.cleanup(); }
 }

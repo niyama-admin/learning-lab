@@ -1,14 +1,49 @@
 # Closing the gap for a local coding model with a verified agent loop
 
-Working draft, 27 December 2026. Niyama.
+Working draft, 30 December 2026. Niyama.
 
-## Abstract
+## Summary
 
-A verified agent loop has not closed the gap between a local coding model and a frontier model. The gap is largest on bigger changes. On ten harder stories the local coder failed all ten, while Claude Sonnet 5.5 behaved correctly in 29 of 30 attempts across the same ten. Splitting each story into planned slices raised the local coder to 5 of 10, and to 4 of 8 on a repeat, when Sonnet wrote the plans. With plans from the local model it got none of nine. On eight soundly graded replayed changes, the local coder behaved correctly in 19 to 22 of 24 attempts. Claude Sonnet 5.5 in Claude Code did so in 24 of 24.
+**The gap is not closed.** A local open-weight coder (qwen3.6 35B), given an agent loop that runs checks, still trails Claude Sonnet 5.5 on real repository changes, and the gap grows with the size of the change. The best local results so far needed a frontier model to plan the work, and another to write a test for it. So the thesis, that context, a loop and deterministic checks let a small model stand in for a frontier one, holds for small changes and fails for large ones. The newest result is the first sign that the failing part can be reduced: on 12 public kubectl changes, a frontier plan plus deterministic tools reached Sonnet's level (10 of 12), though on one attempt per story and not yet separated from the effect of slicing.
 
-One addition has a measured path toward that figure. A hosted open model writes an acceptance test before coding, and the coder retries until it passes. Simulated from saved attempts, this raises the local result from 87% to 94%; it has not been run.
+### Background
 
-All results are on a private repository, so they can be audited for method but not reproduced. A suite built from open-source code is in progress (see "A suite anyone can rerun"). The harness, method and per-arm results are in this folder.
+- **Question.** Can a small open-weight model, run on our own machine, deliver bounded changes to a real codebase at close to frontier quality? A yes means lower cost, client data that never leaves the machine, and no dependence on one vendor.
+- **System.** A written story goes through planning, a local coder in a sandbox, layered checks and a final review, and ends as a draft pull request. The coder is qwen3.6 35B with thinking off. The frontier comparator is Claude Sonnet 5.5 in Claude Code, with its own tools.
+- **Measurement.** Already-merged changes are rewound and the coder gets the story, never the fix. Hidden tests, which the coder never sees, grade the result. A change is right only if every hidden test passes. A pass of 99% counts as wrong. Clean adds the visible checks, a test written, no placeholder code and nothing changed outside the plan.
+- **Three sizes of change.** Small: ten private Go changes, three attempts each. Medium: 28 changes to kubectl, a public Apache-2.0 project, 150 to 700 lines each, the first numbers anyone can rerun. Large: ten private changes of 250 to 600 lines across several packages.
+
+### What we found
+
+| Setup | Small (private) | Medium (kubectl, public) | Large (private) |
+| --- | --- | --- | --- |
+| Claude Sonnet 5.5, own tools | 24 of 24 sound attempts | 26 of 28 | 29 of 30 |
+| Local coder, loop on, unsliced | 19 of 24 sound attempts | 16 of 28 (23 of 28 within two tries) | 0 of 29 |
+| Local coder, no checks | 15 of 24 | not run | not run |
+| Local, slices planned by Sonnet | not run | 3 of 4 run (paused) | 5 of 10, then 4 of 8 |
+| Local, slices planned by the local model | not run | not run | 0 of 9 |
+| Local, Sonnet slices plus an acceptance test | not run | not run | 4 of 6 stories that have a fair test |
+| Local, Sonnet slices plus deterministic tools | not run | 10 of the 12 first-try misses | running |
+
+The small column counts the eight soundly graded stories out of ten, three attempts each. Two stories had faulty hidden tests and are left out.
+
+- **The gap opens with size.** The local coder is right on about four in five small changes, 57% of kubectl changes on one attempt (82% within two tries) and none of the large ones. Sonnet stays at 93% or above on all three. The local coder got no story that Sonnet missed on one attempt.
+- **The loop helps the weaker model.** Without checks the local coder dropped from 19 to 15 right and from 19 to 8 clean. Sonnet was unchanged on small changes. That fits the hypothesis, though 4 attempts is close to chance variation.
+- **Splitting the work helps, but only with a good plan.** Sonnet's plans took the local coder from 0 of 29 to about half. Plans from the local model gave 0 of 9, and a mechanical file-by-file split gave 0 of 2. A plan cost about $0.69 a story at list price. Planning is where a frontier model is still needed.
+- **A fair acceptance test helps finish near-right work.** With one, the local coder got 4 of 6 right against 6 of 11 attempts without. One attempt per story is a promising signal and not a result.
+- **Deterministic tools may add to slicing.** On the 12 kubectl changes the local coder missed on its first try, Sonnet's slices plus the tools got 10 right, level with Sonnet. An unsliced repeat of the same 12 got 7. The difference could be chance (Fisher exact test, p about 0.4 two-sided), and the plain sliced control has run on only 4 stories, so the tools cannot yet be told apart from the slicing.
+- **Several additions did nothing:** repository context and similar past changes, sending bug findings back to the coder, and a hosted model as fixer (one extra correct attempt in 30).
+
+### What this does not show
+
+- Every best result relies on a frontier model for planning or testing, so the "open and local only" claim is not yet shown.
+- The private results come from one repository. kubectl is public and the models may have seen older versions of it; the 2026 changes post-date most training data.
+- The kubectl briefs were written by a model that could see the hidden tests, so they are precise and absolute scores are probably higher than on real tasks. Comparisons between setups are unaffected.
+- Samples are small: 28 stories give an interval of about 38% to 74% around the local 57%. Stories were checked for unfair grading only after Sonnet failed them, which favours Sonnet.
+
+### What is running and next
+
+Running now: the same tools on the 10 large private stories, where unsliced was 0 of 29. Queued: the tags-only arm on the 12 kubectl misses, to tell the tools from the slicing, and the other 8 stories of the plain sliced arm. Then, one swap at a time: the acceptance-test writer from Sonnet to a hosted open model, then to the local model; then the planner the same way. Each swap gives a number for what that piece costs. The paper's claim stands or falls on how much of the gain survives.
 
 ## Question and hypothesis
 
@@ -161,7 +196,7 @@ Of 40 logged live runs, 35 were never sent back, 3 were sent back once and 2 twi
 
 Every result above is on a private repository, so a reader can audit the method but cannot reproduce the numbers. We are building a same-shape suite from the merged history of an open-source Go project, using the same builder (`harness/evals/replay/make-suite.mjs`, now able to replay single commits as well as pull requests), graders and arms.
 
-Two repositories were checked. wireguard-go (MIT) gave only 3 usable stories from 20 candidates, because many of its changes are refactors or speed-ups that no test tells apart, and older ones no longer link on current Go. The standalone kubectl mirror (Apache 2.0) has 96 changes since 2021 that add code and tests at 150 to 700 lines, 38 of them from 2025 to 2026. The 2026 changes are newer than most models' training data, which limits the contamination that a well-known public repository otherwise carries. The remaining steps are writing briefs from commit messages without revealing the fix, a fairness check, and running the same arms.
+Two repositories were checked. wireguard-go (MIT) gave only 3 usable stories from 20 candidates, because many of its changes are refactors or speed-ups that no test tells apart, and older ones no longer link on current Go. The standalone kubectl mirror (Apache 2.0) has 96 changes since 2021 that add code and tests at 150 to 700 lines, 38 of them from 2025 to 2026. The 2026 changes are newer than most models' training data, which limits the contamination that a well-known public repository otherwise carries.
 
 ### First reproducible numbers: kubectl
 
@@ -176,9 +211,55 @@ Briefs were written by Sonnet from the commit message, the source change and the
 
 One attempt per story. The local coder got no story that Sonnet missed. Of its 12 misses, 5 scored 0% of hidden tests and 7 scored 50% to 92%, and 10 of the 12 stopped at the 120-turn cap. With 28 stories the local rate of 57% has a 95% interval of about 38% to 74%.
 
-The slicing arm (Sonnet plans the slices, the local coder implements them) is running on the 12 misses, with an unsliced repeat of the same 12 as the control. Stories picked because they failed once improve on a rerun partly by chance, so the repeat is what any slicing gain is measured against. Results will be added here.
+**Control and slicing.** Stories picked because they failed once improve on a rerun partly by chance, so an unsliced repeat of the 12 first-try misses is the control. It got 7 of 12 right, so within two tries the local coder is right on 23 of 28 (82%) against Sonnet's 26 (93%). On medium changes the local coder is mostly inconsistent, not unable.
+
+**Sonnet slices plus deterministic tools** (see "Where deterministic tools fit") on the same 12:
+
+| Arm (the same 12 stories) | Right | Mean hidden tests passed |
+| --- | --- | --- |
+| Local coder, unsliced, second try | 7 | 69% |
+| Local coder, Sonnet slices, plain (paused after 4 stories) | 3 of 4 | not comparable |
+| **Local coder, Sonnet slices plus the tools** | **10** | **96%** |
+| Sonnet 5.5 alone | 10 | 97% |
+
+- **Level with Sonnet on these stories.** The two stories the tools arm misses (k-32845fc and k-6f08f37, both at 75% of hidden tests) are the two Sonnet misses as well. Against the unsliced second try it gained three stories (k-c236e6d, k-496606b, k-a324dea) and lost none.
+- **The final check did real work.** On several stories it found uncovered lines or rules with no tagged test, sent them back, and the second round cleared them (k-c236e6d went from 4 problems to 0 and then passed every hidden test).
+- **Not yet a solid result.** 10 of 12 against 7 of 12 is one attempt per story on 12 stories chosen because they failed once. A Fisher exact test on those counts gives p of about 0.4 two-sided (0.19 one-sided).
+- **The tools cannot yet be told apart from slicing.** The plain sliced control ran on only 4 stories before being paused. The tags-only run and the other 8 plain stories are queued.
+- **Two first attempts were discarded, and the choice matters.** k-c9b8fdf first ran while the machine slept for about eight hours, and its slices ended on wall-clock limits after two to seven turns. k-c236e6d first ended with the model unavailable during a stretch when the machine was awake; the cause is unknown (nearly full swap is the guess). Both were rerun after the harness was changed so that time limits ignore sleep, and the reruns are what is counted. With the first attempts counted the tools arm would be 8 of 12. Two counted stories (k-a324dea and k-3cb662b) each had one slice end on a time limit; both still passed every hidden test.
+- **Cost in time.** The 12 stories took between 22 and 308 minutes each on the local coder.
+
+Per-story rows for every arm, including the two discarded first attempts, are in `kubectl/results.csv`. The slice plans (`kubectl/slices/`) and requirement ledgers (`kubectl/ledgers/`) for the 12 stories are included, because they derive from public code.
 
 To rebuild the suite, clone the kubectl mirror, then run `harness/evals/replay/make-suite.mjs` on `kubectl/stories.json`. Contamination caveat: kubectl is public and models have seen older versions of it; the 2026 commits are newer than most training data.
+
+## Where deterministic tools fit
+
+We broke the job of solving a software problem into stages and asked, for each, whether a tool can do it exactly or a 30B model is enough. The pattern is that the model proposes and tools hold what it forgets over a long change.
+
+| Stage | 30B model | Deterministic tool |
+| --- | --- | --- |
+| 1. Read the story into rules | Fair | **Requirement ledger**: one line per stated rule, each with the phrase that states it |
+| 2. Find the code | Poor alone, good on a short list | Text search, import graph and files that changed together before |
+| 3. Plan and slice | Weak (0 of 9) | **Kept as the frontier plan for now**; a tool-built skeleton is tried later |
+| 4. Contract and test | Weak without a reference | Stubs that compile; a test must fail on the old code |
+| 5. Implement a slice | Good when small | Compile on every edit, auto-format, mechanical refactors by tool |
+| 6. Check it is done | Poor judge | **Tagged tests per rule, coverage of added lines, mutation check**, existing tests after each slice |
+| 7. Fix a failure | Good | Trimmed failure-first output, bisect across slices |
+| 8. Choose among attempts | Poor judge | Rank by tests and coverage, model only breaks ties |
+
+**Retrospective on saved attempts.** Before building anything we checked 8 near-miss attempts (Sonnet's slices, 93% to 99% of hidden tests) for what the requirement ledger would have caught. A model classified each of their 18 failing hidden tests once. In 17 of 18 the rule is stated in the story (15 clearly, 2 partly). In 0 of 18 did the coder's own tests fully assert it: 12 not at all and 6 partly. Every one of the 8 attempts had at least one stated rule with no full test. So the near misses were mostly omissions the coder never wrote a test for. Caveats: a single unaudited classification, 8 attempts, and a tagged test does not guarantee a correct implementation.
+
+**Tools built** (in `harness/evals/local-coder/lib/deterministic-tools.mjs` and `write-ledger.mjs`, behind the `--tools` flag, Go first):
+
+- **Requirement ledger.** A frontier model reads the story and the plan once and lists the rules, each with a quote copied from the story and the slice that owns it. Code refuses a quote that is not in the story.
+- **Tagged tests.** Every rule a slice owns needs a test marked `// covers R3`.
+- **Coverage and mutation.** The lines a slice added must be run by a test, and a mutation check flips a condition on an added line and reports those that still pass the new tests. On nine saved attempts these two also fired on right answers, so they are completeness aids and not discriminators; only the tag check is expected to separate near misses from right answers.
+- **Final check.** After the last slice the whole change is checked, with up to two rounds of fixes sent back to the same conversation.
+- **Broken slice.** A slice that ends out of turns on a broken build is thrown away and redone once, smaller.
+- **Sleep-proof limits.** Time limits use a clock that stops while the machine sleeps, and a request cut by sleep is retried and not counted as a failure.
+
+Each piece has a unit test on a small Go fixture (`harness/test/local-coder-eval-tools.test.mjs`). The frontier plan is kept for stage 3; fixing local planning comes after the rest works.
 
 ## Related work
 
@@ -199,6 +280,9 @@ Nothing here yet supports a general claim.
 - The people building the system also wrote the tasks and graders.
 - The unsound stories were found only because the frontier model failed them. Stories it passes have not had the same scrutiny.
 - The eight sound stories no longer separate strong setups: Sonnet scores full marks on them.
+- The tools result on kubectl is 10 of 12 against 7 of 12 for the control: not statistically solid, and the plain sliced control covers only 4 stories.
+- Two kubectl first attempts were discarded for machine sleep or an unavailable model and rerun; counting the first attempts the tools arm is 8 of 12.
+- The retrospective classification of failing tests was made once, by a model, on 8 attempts.
 
 ## Next experiments
 
@@ -215,4 +299,54 @@ Nothing here yet supports a general claim.
 - **Paired measurement.** Each attempt is also graded just before the bug review speaks, so its effect is seen within the same attempt.
 - **Training.** Fine-tuning on past changes is deferred; much of that code was written by commercial models whose terms restrict training on their output.
 
-**Status, 27 December.** Slicing with Sonnet's plans is the only setup so far that gets the local coder anywhere on the harder stories (about half). A verifier is built: a stronger model writes an acceptance test from the story before coding, checked against the old code, and the coder must pass it. The next arms, each reported as stories right of ten, hidden-test pass rate, minutes and hosted cost, are: Sonnet plans plus acceptance test; behaviour-based slices plus acceptance test; the test written by a hosted open model, then by the local model; and last the planner swapped to the local model. The open-source suite follows.
+**Status, 30 December.** Slicing with Sonnet's plans is the only setup so far that gets the local coder anywhere on the large stories (about half), and on kubectl a frontier plan plus deterministic tools reached Sonnet's level on the 12 misses. The tools are being run on the 10 large private stories. Next: the tags-only arm and the rest of the plain sliced arm to separate the tools from the slicing; then the acceptance-test writer swapped to a hosted open model and to the local model; last, the planner swapped to the local model.
+
+## Appendix A. Literature survey (28 December)
+
+Six parallel searches covered verifiers and test-time scaling, test generation and benchmark validity, decomposition and planning, training of small agents, context and memory, and direct evidence on the thesis. Figures come from the survey notes. Several full papers could not be read, so items marked snippet only or unverified rest on abstracts or search summaries, and vendor-reported scores are treated with suspicion. Some 2026 arXiv identifiers were seen only in search results.
+
+### A.1 Where the literature agrees with us
+
+- **Checks help a weak model more than a strong one.** Execution-grounded feedback adds little for strong bases: TEX, on Claude Sonnet 4, gained about 2 points over three rounds (57.8% to 59.8%). Our loop result has the same shape: 19 against 15 right for the local coder, no change for Sonnet on small changes.
+- **A strong planner lifts a weak executor, and a weak planner does not.** Qwen2.5-Coder-32B went from 20.3% to 25.3% on SWE-bench Lite with a strong model’s plan, and GPT-4o-mini from 15.3% to 29.3% ([Strong-Weak Collaboration](https://arxiv.org/abs/2505.20182)). In another study a weak manager with a weak worker scored 42%, below the weak agent alone at 44% ([ManagerWorker](https://arxiv.org/abs/2603.26458)). That matches our 0 of 29 against about half with Sonnet’s plans, and 0 of 9 with the local model’s plans. None of these studies show a jump as large as ours, or test large changes.
+- **Size is the cliff.** On a feature-building benchmark, resolve rates are highest for patches of 1 to 30 lines and near zero above 50 lines or five files, and 73.6% of failures are regressions, meaning the change broke something that worked. On SWE-bench Pro, open models approach 0% beyond ten files (Kimi K2 27.7%, gpt-oss-120b 16.2%, Qwen3-32B 3.4% under a 50-turn cap). A 30B model tuned for the standard benchmark fell from 61.7% on Verified to 36.8% on Pro.
+- **Repository context does nothing.** An ICLR 2026 study ([Gloaguen et al.](https://arxiv.org/abs/2602.11988)) found AGENTS.md-style files do not generally improve resolve rate and add over 20% inference cost. Retrieved memory can hurt: oracle summaries gave +8.1 points, but the agent retrieving them itself gave −4.0, with the right past task found 18% of the time ([SWE-ContextBench](https://arxiv.org/abs/2602.08316)). Our 16 of 21 both ways fits.
+- **Failures are mostly about consistency.** Qwen3-Coder-30B-A3B goes from 33.2% at one attempt to 67.4% at 100 on the standard benchmark (model-card figure, may be partly memorised fixes). The weak point is choosing the right attempt.
+
+### A.2 What the literature does not support
+
+- **Parity with a current frontier model.** No source shows a 30 to 35B model matching one on fresh or private code. Parity claims compare with older frontier baselines: heavy test-time scaling puts 32B models at 58 to 60% on Verified, near Claude 3.7 Sonnet’s 62.3%.
+- **Sending review findings back as a main lever,** about +2 points against about +11 for planning.
+- **No-repeat instructions and loop guards.** In a study of 15 small models, 27% of failures were exact repeated calls. Guards and “do not repeat” instructions gave no gain; hiding the failed call cut loops from 22.6% to 14.9% ([arXiv 2612.08648](https://arxiv.org/abs/2612.08648)).
+
+### A.3 Threats to our own evaluation
+
+| Threat | Evidence | What it means for us |
+| --- | --- | --- |
+| “All hidden tests pass” is weaker than it sounds | 29.6% of plausible patches behave differently from the real fix and 28.6% of those were confirmed wrong; 7.8% pass while failing the developer’s full suite ([PatchDiff](https://arxiv.org/abs/2503.15223)) | Some of our “right” results may be wrong. We have not checked. |
+| We audited only after Sonnet failed | OpenAI found 59.4% of 138 hard problems flawed (a sample selected as hard for one model) | Audit a random sample plus stories the local model passed. No paper measures this bias. |
+| Contamination | File-path guessing from the issue text alone reaches up to 76% on Verified against under 53% on outside repositories ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)); one agent fell from 43.2% to 19.25% on fresh tasks ([SWE-bench-Live](https://arxiv.org/abs/2505.23419)) | Lean on the 2026 kubectl commits and say so. |
+| Small samples | 28 stories give about 38% to 74% around 57% | Only 0 of 29 against about half clearly survives. |
+| Generated tests reject right answers | Test filters wrongly reject roughly 30 to 70% of correct patches ([Otter](https://arxiv.org/abs/2502.05368), recall 30 to 73%); no paper reports a direct false-reject rate | Use our acceptance test to rank retries, never to block a change. |
+
+### A.4 Changes ranked by evidence
+
+| # | Change | Evidence and expected size | Needs training? |
+| --- | --- | --- | --- |
+| 1 | Fix measurement first: run local passes against the full relevant tests, audit a random sample, repeat runs | [PatchDiff](https://arxiv.org/abs/2503.15223) 7.8%, UTBoost. Without this no later gain is trustworthy | No |
+| 2 | Best-of-N with a hybrid verifier, 8 to 16 attempts per slice, tests as filter and a model judge as ranker | A 32B agent gains 8 to 17 points (R2E-Gym 34.4% to 51.0% at 26 attempts; DeepSWE 42.2% to 59.0% at 16). Selected trails the oracle by about 13 points. Those verifiers were trained; the effect for a prompt-only local setup is unmeasured | No |
+| 3 | Per-slice regression gate and a “must not change” list in every frontier plan | 73.6% of feature failures are regressions, and most of our near misses broke an existing rule. Effect unmeasured | No |
+| 4 | Acceptance test per slice, validated against the real change, used to rank retries | No published strong-tester, weak-coder result, so our 4 of 6 has no comparison | No |
+| 5 | Check each tool call before it runs (arguments valid, files exist, diff applies) | Indirect evidence only | No |
+| 6 | Token cap and escalation after repeated failures | Failed runs use about twice the tokens of passing ones | No |
+| 7 | Hide old tool output after 10 turns instead of summarising | Halves cost at a similar solve rate in SWE-agent ([arXiv 2508.21433](https://arxiv.org/abs/2508.21433)) | No |
+| 8 | Try other checkpoints (GLM-4.7-Flash, Devstral Small 2, Qwen3-Coder-30B-A3B) | Vendor numbers of 59 to 68% on Verified are unverified and likely inflated | No |
+| 9 | Fine-tune on merged history, later | Largest published small-model gains, but same-repository benefit is untested and generalisation to Pro and Live is poor | Yes |
+
+**Not worth doing, per the literature:** repository overview files beyond rules the code does not show; automatically retrieved past changes or whole trajectories; summarising context with a model; no-repeat instructions; local-model plans; reading public leaderboard scores as a forecast.
+
+### A.5 What the literature does not answer
+
+No same-scaffold table of 7 to 35B open models against a current frontier model on Pro or Live. No Apple-silicon, MLX or llama.cpp results on repository tasks, and at 4-bit one study saw about 2.5 times more out-of-list tool calls. No comparison of slicing by behaviour, by file or by dependency. No measured false-reject rate for generated tests against the real change. The paper most relevant to scaffolds on local models (Pairing Matters, [arXiv 2610.32131](https://arxiv.org/abs/2610.32131)) could not be read.
+
+**Conclusion.** The shortfall is less that the model does not know the repository and more that nothing reliably tells us when a slice is right. Frontier planning bounds the problem and checks catch what the model notices, but picking among many local attempts is where measured no-training gains of 8 to 17 points sit, and that choice is only as good as the tests. Hardening our tests is therefore a precondition for trusting anything else.

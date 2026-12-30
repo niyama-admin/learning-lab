@@ -1,0 +1,43 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.14548889999999998,
+  "slices": [
+    {
+      "title": "Add regression tests for pod-level resources that must keep working",
+      "instructions": "Only edit pkg/util/qos/qos_test.go. In TestGetPodQOS, add table entries (same struct: name, pod, want) after the existing 'besteffort pod without status' entry. Every pod has Spec.Resources set to a non-empty &corev1.ResourceRequirements and no Status.QOSClass. Follow the style of the existing entries, using resource.MustParse. Add these entries. (1) Pod-level CPU and memory requests equal to limits, with a container that has no resources. Want Guaranteed. (2) Pod-level CPU request smaller than the CPU limit, with a Guaranteed container. Want Burstable, which shows the containers are ignored. (3) Pod-level requests only for CPU, with no limits. Want Burstable. (4) Pod-level hugepages-2Mi requests and limits only, with no CPU or memory. Look at how requirementsQOS treats this and set want to the current result, which is BestEffort. (5) Pod-level CPU and memory requests and limits all MustParse(\"0\"), with a fully specified Guaranteed container. Want BestEffort. Do not change qos.go. These tests pass against the current code. Run go test ./pkg/util/qos/.",
+      "files": [
+        "pkg/util/qos/qos_test.go"
+      ],
+      "doneWhen": [
+        "Five new pod-level table entries exist in TestGetPodQOS",
+        "go test ./pkg/util/qos/ passes without any change to qos.go"
+      ]
+    },
+    {
+      "title": "Add the empty pod-level resources tests and make ComputePodQOS fall back to containers",
+      "instructions": "Edit pkg/util/qos/qos.go and pkg/util/qos/qos_test.go. In qos.go, add an import of the k8s.io/component-helpers/resource package. Use an alias such as resourcehelper, and check how pkg/describe/describe.go imports it. In ComputePodQOS, change the condition `pod.Spec.Resources != nil` to a call of resourcehelper.IsPodLevelResourcesSet(pod), which has the signature func IsPodLevelResourcesSet(pod *v1.Pod) bool. Leave the body of the branch as it is, so it still returns requirementsQOS(pod.Spec.Resources). When the helper returns false, execution falls through to the existing container loop. Do not add any new exported function. Update the comment above the branch to say that pod-level resources are used only when they are set and non-empty. Keep the zero-quantity pod-level case working. The helper treats entries with zero quantities as set, but confirm this by running the tests from the previous slice. If the helper does not treat entries with explicit \"0\" quantities as set, stop and report this instead of working around it. In qos_test.go, add TestGetPodQOS entries. (1) Spec.Resources is &corev1.ResourceRequirements{} and one container has equal CPU and memory requests and limits. Want Guaranteed. (2) Spec.Resources has Requests: corev1.ResourceList{} and Limits: corev1.ResourceList{} (empty and non-nil), with the same Guaranteed container. Want Guaranteed. (3) Spec.Resources is empty and the container is Burstable (a request without a limit). Want Burstable. (4) Spec.Resources is empty and the container has no resources. Want BestEffort. Run go build ./... and go test ./pkg/util/qos/.",
+      "files": [
+        "pkg/util/qos/qos.go",
+        "pkg/util/qos/qos_test.go"
+      ],
+      "doneWhen": [
+        "ComputePodQOS uses resourcehelper.IsPodLevelResourcesSet(pod) instead of the nil check",
+        "The new empty pod-level resources tests pass",
+        "The pod-level tests from the previous slice still pass, including the all-zero case that is BestEffort",
+        "go build ./... succeeds and go test ./pkg/util/qos/ passes"
+      ]
+    },
+    {
+      "title": "Cover init containers and GetPodQOS fallback with empty pod-level resources",
+      "instructions": "Only edit pkg/util/qos/qos_test.go. Add table entries to TestGetPodQOS that exercise the fallback through different paths. (1) Spec.Resources is &corev1.ResourceRequirements{}, there is one Guaranteed main container, and one init container with no resources. Want Burstable, because the container loop mixes a BestEffort container with a Guaranteed one. (2) Spec.Resources is empty and Status.QOSClass is set to Burstable, with a Guaranteed container. Want Burstable, because GetPodQOS returns the status value first. (3) Spec.Resources is nil with the same Guaranteed container. Want Guaranteed, as a control. Do not change qos.go. Run go test ./pkg/util/qos/.",
+      "files": [
+        "pkg/util/qos/qos_test.go"
+      ],
+      "doneWhen": [
+        "The three extra entries exist in TestGetPodQOS",
+        "go test ./pkg/util/qos/ passes"
+      ]
+    }
+  ]
+}

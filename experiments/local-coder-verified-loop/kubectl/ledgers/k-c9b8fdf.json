@@ -1,0 +1,88 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "With --dry-run=client on an existing object, the printed object shows the manifest's changes merged into the server state.",
+      "quote": "the printed object reflects the manifest's changes merged into the server state"
+    },
+    {
+      "id": "R2",
+      "text": "Client dry-run must not send any PATCH request to the server.",
+      "quote": "No PATCH request may be sent to the server."
+    },
+    {
+      "id": "R3",
+      "text": "Patcher.PatchLocal(current, modified, errOut) returns the computed patch bytes and the locally patched object without contacting the server.",
+      "quote": "returns the merge patch bytes and the patched object without contacting the server"
+    },
+    {
+      "id": "R4",
+      "text": "PatchLocal uses a strategic merge patch for built-in types and a JSON merge patch for other types such as CRDs.",
+      "quote": "Use a strategic merge for built-in types and a JSON merge patch for the rest."
+    },
+    {
+      "id": "R5",
+      "text": "Errors from applying or decoding the patch locally are wrapped, e.g. 'applying patch locally: ...'.",
+      "quote": "Errors from applying or decoding locally should be wrapped"
+    },
+    {
+      "id": "R6",
+      "text": "Client dry-run computes the same three-way merge patch as a real apply.",
+      "quote": "computes the same three-way merge patch as a real apply"
+    },
+    {
+      "id": "R7",
+      "text": "Client dry-run on an existing object lacking the last-applied annotation writes the standard missing-annotation warning to the error stream.",
+      "quote": "print the existing warning about a missing last-applied-configuration annotation"
+    },
+    {
+      "id": "R8",
+      "text": "When the patch is {} and output is not -o, client dry-run prints the object as 'unchanged'.",
+      "quote": "print the usual \"unchanged\" line"
+    },
+    {
+      "id": "R9",
+      "text": "Output and the patched object go through the same path as a real apply (refresh, warn-if-deleting, printing).",
+      "quote": "Output and the patched object must otherwise go through the same path as a real apply."
+    },
+    {
+      "id": "R10",
+      "text": "Non-dry-run apply, --dry-run=server and server-side apply behave as before.",
+      "quote": "Behaviour for other dry-run modes and for server-side apply must not change."
+    },
+    {
+      "id": "R11",
+      "text": "Tests cover the new behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R6",
+      "R10"
+    ],
+    [
+      "R3",
+      "R4",
+      "R5",
+      "R11"
+    ],
+    [
+      "R1",
+      "R2",
+      "R6",
+      "R7",
+      "R9",
+      "R10",
+      "R11"
+    ],
+    [
+      "R2",
+      "R7",
+      "R8",
+      "R11"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

@@ -37,7 +37,7 @@ import { evalRoot } from './lib/workspace.mjs';
 
 const { values } = parseArgs({ options: {
   models: { type: 'string' }, label: { type: 'string', default: 'eval' }, suite: { type: 'string', default: 'generic' }, repeats: { type: 'string' }, 'protocol-repeats': { type: 'string' },
-  tasks: { type: 'string' }, families: { type: 'string' }, 'skip-protocol': { type: 'boolean' }, 'skip-tasks': { type: 'boolean' }, ollama: { type: 'string', default: 'http://127.0.0.1:11434' }, notes: { type: 'string' }, 'defect-review': { type: 'boolean' }, 'defect-fixer': { type: 'string' }, 'retry-writer': { type: 'string' }, 'no-checks': { type: 'boolean' }, slices: { type: 'string' }, 'max-turns': { type: 'string' }, acceptance: { type: 'boolean' }, 'slice-style': { type: 'string', default: 'size' }, 'retry-attempts': { type: 'string', default: '3' }, provider: { type: 'string', default: 'ollama' }, context: { type: 'string' }, thinking: { type: 'string' },
+  tasks: { type: 'string' }, families: { type: 'string' }, 'skip-protocol': { type: 'boolean' }, 'skip-tasks': { type: 'boolean' }, tools: { type: 'string' }, ledgers: { type: 'string' }, ollama: { type: 'string', default: 'http://127.0.0.1:11434' }, notes: { type: 'string' }, 'defect-review': { type: 'boolean' }, 'defect-fixer': { type: 'string' }, 'retry-writer': { type: 'string' }, 'no-checks': { type: 'boolean' }, slices: { type: 'string' }, 'max-turns': { type: 'string' }, acceptance: { type: 'boolean' }, 'slice-style': { type: 'string', default: 'size' }, 'retry-attempts': { type: 'string', default: '3' }, provider: { type: 'string', default: 'ollama' }, context: { type: 'string' }, thinking: { type: 'string' },
 } });
 if (!values.models) { console.error('--models is required (comma-separated Ollama model names)'); process.exit(2); }
 const models = values.models.split(',').map((name) => name.trim()).filter(Boolean);
@@ -81,7 +81,15 @@ for (const task of tasks) contextFor(task.id);
 function acceptanceFor(task) {
   const file = join(evalRoot, 'acceptance', suite.name, `${task.id}.json`);
   const written = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-  return written?.content ? written : null;
+  // A test that rejects the merged change would fail good work, so only a test the reference solution passes is given.
+  return written?.content && written.passesReference === true ? written : null;
+}
+
+// The requirement ledger of a story (what its rules are and which slice owns each), when the deterministic tools are asked for.
+function ledgerFor(task) {
+  if (!values.tools) return null;
+  const file = join(values.ledgers ?? join(evalRoot, 'ledgers', suite.name), `${task.id}.json`);
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
 }
 
 // A story's plan is made once and reused, so every run of it works from the same slices.
@@ -124,7 +132,7 @@ for (const model of models) {
         const planned = values.slices ? await slicesFor(task) : null;
         const written = values.acceptance ? acceptanceFor(task) : null;
         const bounded = values['max-turns'] ? { ...task, maxTurns: Number(values['max-turns']), timeLimitSeconds: (task.timeLimitSeconds ?? 1500) * Number(values['max-turns']) / (task.maxTurns ?? 120) } : task;
-        const attempt = () => planned ? runSliced({ task, suiteDir, suite, model, repeat, plan: planned, written, baseUrl: values.ollama, turnsPerSlice: Number(values['max-turns'] ?? 80), log: (entry) => console.log(`    slice ${entry.slice}/${entry.of} turns ${entry.turns} ${entry.endReason}`) }) : claudeCode ? runClaudeCodeTask({ task, suiteDir, model, repeat, checks: !values['no-checks'] }) : runAgentTask({ checks: !values['no-checks'], task: written && !planned ? withAcceptance(bounded, written) : bounded, suiteDir, suite, model, repeat, baseUrl: values.ollama, defectReview, fixer, context: contextFor(task.id), reasoningEffort: values.thinking ?? null, hosted, log: console.log });
+        const attempt = () => planned ? runSliced({ task, suiteDir, suite, model, repeat, plan: planned, written, tools: Boolean(values.tools), toolOptions: values.tools === 'tags' ? { coverage: false, mutation: false } : {}, ledger: ledgerFor(task), baseUrl: values.ollama, turnsPerSlice: Number(values['max-turns'] ?? 80), log: (entry) => console.log(entry.gate ? `    final check ${entry.gate}: ${entry.problems} problem(s) ${JSON.stringify({ covered: entry.covered, uncovered: entry.uncovered, mutants: entry.mutants, survived: entry.survived })}` : `    slice ${entry.slice}/${entry.of} turns ${entry.turns} ${entry.endReason}${entry.retry ? ' (redone after a broken build)' : ''}`) }) : claudeCode ? runClaudeCodeTask({ task, suiteDir, model, repeat, checks: !values['no-checks'] }) : runAgentTask({ checks: !values['no-checks'], task: written && !planned ? withAcceptance(bounded, written) : bounded, suiteDir, suite, model, repeat, baseUrl: values.ollama, defectReview, fixer, context: contextFor(task.id), reasoningEffort: values.thinking ?? null, hosted, log: console.log });
         const record = retryWriter ? await runWithRetries({ attempt, maximumAttempts: Number(values['retry-attempts']), accepts: (written, patch) => testAccepts({ task, suiteDir, written, patch }),
           write: () => writeStoryTest({ task, suiteDir, model: retryWriter, key: process.env.DIGITALOCEAN_MODEL_ACCESS_KEY }) }) : await attempt();
         run.appendTask(suite.graded === false ? { ...record, ungraded: true } : record);

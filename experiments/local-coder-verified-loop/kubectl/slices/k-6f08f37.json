@@ -1,0 +1,47 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.11267990000000001,
+  "slices": [
+    {
+      "title": "Add annotation constant and record defaults-override command",
+      "instructions": "In pkg/kuberc/kuberc.go add an exported constant KubeRCOriginalCommandAnnotation = \"kubectl.kubernetes.io/original-command\" next to RecommendedKubeRCFileName. Then change Preferences.applyOverrides. Inside the loop over c.Options, collect each flag that was actually set (the ones that pass the searchInArgs check and where cmd.Flags().Set succeeds) as the string \" --<name>=<default>\". After that options loop, if at least one flag was applied, set the annotation on cmd (the command found by rootCmd.Find). Create cmd.Annotations with make(map[string]string) if it is nil. The value is strings.Join(args, \" \") followed by the collected flag strings. Note that applyOverrides has already done args = args[1:], so the root name is not in args and the value starts with the command args. Explicit flags that are skipped must not be added. If no flag was applied, do not set the annotation. Do not change returned errors or other behavior. In pkg/kuberc/kuberc_test.go add a new test function TestApplyOverrideAnnotation. It should follow the setup of the existing TestApplyOverride: build a root cmd with addCommands, use a getPreferencesFunc with a Defaults entry, and call NewPreferences().Apply(rootCmd, args, io.Discard). Assert that (a) the constant has the expected string value, (b) the annotation contains the command name and the applied default as ' --firstflag=changed', (c) when the flag is passed explicitly in args, the annotation is absent or does not contain that default.",
+      "files": [
+        "pkg/kuberc/kuberc.go",
+        "pkg/kuberc/kuberc_test.go"
+      ],
+      "doneWhen": [
+        "KubeRCOriginalCommandAnnotation exists with the value \"kubectl.kubernetes.io/original-command\"",
+        "After a defaults override the command annotation contains the command name and ' --flag=default' for each applied default",
+        "Explicitly passed flags are not added to the annotation",
+        "go build and all existing kuberc tests pass"
+      ]
+    },
+    {
+      "title": "Record original command for aliases",
+      "instructions": "In pkg/kuberc/kuberc.go change Preferences.applyAliases. Where flags from aliasArgs.flags are applied to foundAliasCmd, collect \" --<name>=<default>\" strings for each flag actually set (skip flags passed explicitly, as the code already does via continue). After the prepend and append args have been merged into args (just before rootCmd.SetArgs), build the annotation. It starts with alias.Command (store it in the aliasing struct as a new field, e.g. originalCommand string, filled where aliasArgs is built). Then it adds the collected flag strings. Then it adds the remaining user args: take args[1:] after the final merge, with the alias name element at commandIndex removed. Remember the final args include the prepend and append args, so they appear in the annotation. Join the parts with single spaces, so the shape is '<alias.Command> --flag=val ...user args'. Take care that the user args slice is copied rather than altered in place, because append(args[:commandIndex+1], ...) can alias memory. Set it on foundAliasCmd.Annotations, creating the map if nil, using KubeRCOriginalCommandAnnotation. Do not change the args returned or any error behavior. In pkg/kuberc/kuberc_test.go add TestApplyAliasAnnotation, following the setup of the existing TestApplyAlias (an alias with Options, PrependArgs and AppendArgs). After Apply, find the alias command with rootCmd.Find([]string{aliasName}) and assert that its annotation contains the underlying command, the ' --flag=value' string, and the prepended and appended args, and does not contain the alias name as a separate arg.",
+      "files": [
+        "pkg/kuberc/kuberc.go",
+        "pkg/kuberc/kuberc_test.go"
+      ],
+      "doneWhen": [
+        "After applying an alias, the aliased command's annotation starts with the underlying command and contains the applied flag values, the prepended args and the appended args",
+        "The alias name is not duplicated in the user args part",
+        "Existing alias tests still pass"
+      ]
+    },
+    {
+      "title": "Log the annotation at V(1) in NewKubectlCommand",
+      "instructions": "In pkg/cmd/cmd.go, inside NewKubectlCommand, right after the existing block 'if !cmdutil.KubeRC.IsDisabled() { pref.AddFlags(flags) }', add to that same block code that wraps cmds.PersistentPreRunE. Follow the pattern of addCmdHeaderHooks in the same file (it saves existingPreRunE and reassigns cmds.PersistentPreRunE). The wrapper, func(cmd *cobra.Command, args []string) error, checks cmd.Annotations[kuberc.KubeRCOriginalCommandAnnotation]. If it is non-empty, call klog.V(1).Infof(\"original command: %q\", cmds.Name()+\" \"+annotation). Then it returns existingPreRunE(cmd, args). Note that cmds.Name() is 'kubectl'. The klog and kuberc imports already exist in the file. Make sure the wrap happens before addCmdHeaderHooks is called or after it, so that the original function is still always called last; either order is fine as long as every wrapper calls the previous one. Add no new test file, since only the three listed files may change. If pkg/cmd has an existing test for NewKubectlCommand you can leave it alone. The logic is small, and the slice is complete when it builds and the existing tests pass.",
+      "files": [
+        "pkg/cmd/cmd.go"
+      ],
+      "doneWhen": [
+        "With kuberc enabled, a command with the annotation logs `original command: \"kubectl <annotation>\"` at V(1)",
+        "The previous PersistentPreRunE is always called afterwards and its error returned",
+        "With kuberc disabled the PersistentPreRunE is not wrapped",
+        "go build ./... and the existing tests pass"
+      ]
+    }
+  ]
+}
