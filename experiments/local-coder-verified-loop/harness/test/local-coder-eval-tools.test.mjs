@@ -154,5 +154,7 @@ test('a ledger needs quotes that are in the story and a covering slice for every
   assert.match(withLedger.brief, /- R1: rejected pair stays unmatched/);
   assert.equal(typeof withLedger.gate, 'function');
   assert.equal(sliceTask(task, slices, 1, { maxTurns: 80 }).gate, undefined);
+  assert.equal(gateFinishTask(task, ['x'], good, { maxTurns: 200 }).timeLimitSeconds, 8000);
+  assert.equal(gateFinishTask(task, ['x'], good, { maxTurns: 100 }).timeLimitSeconds, 3600);
   assert.match(gateFinishTask(task, ['No test runs these lines'], good, { maxTurns: 100 }).brief, /Automatic checks of the finished change found the problems below[\s\S]*- No test runs these lines[\s\S]*- R3: totals include the card/);
 });

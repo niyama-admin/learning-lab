@@ -196,9 +196,9 @@ function buildsClean(task, project) {
 export const gateFinishTask = (task, problems, ledger, { maxTurns }) => ({ ...task,
   brief: [task.brief, '', '# Where things stand', 'Earlier steps have already written this story in the code. Automatic checks of the finished change found the problems below. Do not rewrite what works; fix exactly these.',
     ...problems.map((problem) => `- ${problem}`), ...(ledger ? ['', ledgerNote(ledger, ledger.requirements.map((item) => item.id))] : [])].join('\n'),
-  maxTurns, timeLimitSeconds: 3600 });
+  maxTurns, timeLimitSeconds: maxTurns > 100 ? maxTurns * 40 : 3600 });
 
-export async function runSliced({ task, suiteDir, suite, model, repeat, plan, written = null, tools = false, toolOptions = {}, ledger = null, turnsPerSlice = 80, baseUrl, reasoningEffort, log = () => {}, run = runAgentTask }) {
+export async function runSliced({ task, suiteDir, suite, model, repeat, plan, written = null, tools = false, toolOptions = {}, ledger = null, finalRounds = 2, finalTurns = 100, turnsPerSlice = 80, baseUrl, reasoningEffort, log = () => {}, run = runAgentTask }) {
   const workspace = prepareWorkspace({ suiteDir, task });
   const started = performance.now();
   try {
@@ -229,11 +229,11 @@ export async function runSliced({ task, suiteDir, suite, model, repeat, plan, wr
     }
     // The whole change is checked once more: every rule tagged, added lines run, conditions that matter. What it finds goes back for up to two rounds.
     if (tools) {
-      for (let round = 1; round <= 2; round += 1) {
+      for (let round = 1; round <= finalRounds; round += 1) {
         const { problems, detail } = gateFor((ledger?.requirements ?? []).map((item) => item.id))({ project: workspace.project });
         log({ gate: round, problems: problems.length, ...detail });
         if (!problems.length) break;
-        const record = await run({ task: gateFinishTask(task, problems, ledger, { maxTurns: 100 }), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
+        const record = await run({ task: gateFinishTask(task, problems, ledger, { maxTurns: finalTurns }), suiteDir, suite, model, repeat, baseUrl, reasoningEffort, workspace, graded: false, log });
         records.push(record); labels.push(`Fix what the final checks found (round ${round})`);
       }
     }

@@ -105,6 +105,22 @@
  },
  {
   "family": "harder",
+  "arm": "local-sliced-sonnet-plans-tools",
+  "description": "Local coder, Sonnet-planned slices plus the deterministic tools (tagged tests, coverage, mutation, broken-slice restore, final check of 2 rounds x 100 turns)",
+  "attempts": 10,
+  "right": 6,
+  "clean": 5
+ },
+ {
+  "family": "harder",
+  "arm": "local-sliced-sonnet-plans-tools-longfinal",
+  "description": "The three near-miss stories again with a longer final check (4 rounds x 200 turns)",
+  "attempts": 3,
+  "right": 1,
+  "clean": 0
+ },
+ {
+  "family": "harder",
   "arm": "sonnet-unsliced",
   "description": "Claude Sonnet 5.5 in Claude Code",
   "attempts": 30,

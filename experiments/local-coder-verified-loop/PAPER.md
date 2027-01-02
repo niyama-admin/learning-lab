@@ -1,10 +1,10 @@
 # Closing the gap for a local coding model with a verified agent loop
 
-Working draft, 30 December 2026. Niyama.
+Working draft, 2 January 2027. Niyama.
 
 ## Summary
 
-**The gap is not closed.** A local open-weight coder (qwen3.6 35B), given an agent loop that runs checks, still trails Claude Sonnet 5.5 on real repository changes, and the gap grows with the size of the change. The best local results so far needed a frontier model to plan the work, and another to write a test for it. So the thesis, that context, a loop and deterministic checks let a small model stand in for a frontier one, holds for small changes and fails for large ones. The newest result is the first sign that the failing part can be reduced: on 12 public kubectl changes, a frontier plan plus deterministic tools reached Sonnet's level (10 of 12), though on one attempt per story and not yet separated from the effect of slicing.
+**The gap is not closed.** A local open-weight coder (qwen3.6 35B), given an agent loop that runs checks, still trails Claude Sonnet 5.5 on real repository changes, and the gap grows with the size of the change. The best local results so far needed a frontier model to plan the work, and another to write a test for it. So the thesis, that context, a loop and deterministic checks let a small model stand in for a frontier one, holds for small changes and fails for large ones. What helps is the slicing. On the large private changes it took the local coder from 0 of 29 attempts to about half, a clear effect. On 12 public kubectl changes it took the local coder from 7 to 9 right, which is too few stories to be sure. The deterministic tools added at most one more story on either set (kubectl 10 of 12, large 6 of 10, against 9 and 5 for slicing alone), well inside chance, while costing 1.6 to 2.7 times the time.
 
 ### Background
 
@@ -20,10 +20,11 @@ Working draft, 30 December 2026. Niyama.
 | Claude Sonnet 5.5, own tools | 24 of 24 sound attempts | 26 of 28 | 29 of 30 |
 | Local coder, loop on, unsliced | 19 of 24 sound attempts | 16 of 28 (23 of 28 within two tries) | 0 of 29 |
 | Local coder, no checks | 15 of 24 | not run | not run |
-| Local, slices planned by Sonnet | not run | 3 of 4 run (paused) | 5 of 10, then 4 of 8 |
+| Local, slices planned by Sonnet | not run | 9 of 12 first-try misses | 5 of 10, then 4 of 8 |
 | Local, slices planned by the local model | not run | not run | 0 of 9 |
 | Local, Sonnet slices plus an acceptance test | not run | not run | 4 of 6 stories that have a fair test |
-| Local, Sonnet slices plus deterministic tools | not run | 10 of the 12 first-try misses | running |
+| Local, Sonnet slices plus requirement tags and final check only | not run | 10 of 12 first-try misses | not run |
+| Local, Sonnet slices plus all deterministic tools | not run | 10 of 12 first-try misses | 6 of 10 |
 
 The small column counts the eight soundly graded stories out of ten, three attempts each. Two stories had faulty hidden tests and are left out.
 
@@ -31,7 +32,8 @@ The small column counts the eight soundly graded stories out of ten, three attem
 - **The loop helps the weaker model.** Without checks the local coder dropped from 19 to 15 right and from 19 to 8 clean. Sonnet was unchanged on small changes. That fits the hypothesis, though 4 attempts is close to chance variation.
 - **Splitting the work helps, but only with a good plan.** Sonnet's plans took the local coder from 0 of 29 to about half. Plans from the local model gave 0 of 9, and a mechanical file-by-file split gave 0 of 2. A plan cost about $0.69 a story at list price. Planning is where a frontier model is still needed.
 - **A fair acceptance test helps finish near-right work.** With one, the local coder got 4 of 6 right against 6 of 11 attempts without. One attempt per story is a promising signal and not a result.
-- **Deterministic tools may add to slicing.** On the 12 kubectl changes the local coder missed on its first try, Sonnet's slices plus the tools got 10 right, level with Sonnet. An unsliced repeat of the same 12 got 7. The difference could be chance (Fisher exact test, p about 0.4 two-sided), and the plain sliced control has run on only 4 stories, so the tools cannot yet be told apart from the slicing.
+- **Slicing does most of the work; the tools add little.** On the 12 kubectl changes the local coder missed on its first try, an unsliced repeat got 7 right, Sonnet's slices alone 9, slices plus only the tagged-test check and final check 10, and slices plus every tool 10 (Sonnet alone: 10). The two tool arms differ from plain slicing by one story. On the ten large private changes, slices plus tools got 6 right against 5 for slices alone on its first pass. Neither difference is statistically solid (Fisher exact, two-sided: kubectl 10 against 9 of 12, p = 1.0; large 6 against 5 of 10, p = 1.0). Even the kubectl step from 7 to 9 has p of about 0.67. The tools do raise the share of changes that pass every check (clean 8 to 9 of 12 against 6), partly by construction because they force a test to be written, and they cost 1.6 to 2.7 times the time.
+- **A longer final check helps a little.** Rerunning the three near-miss large changes with four rounds of up to 200 turns (default two of 100) got one right and moved the other two from 86% and 95% to 98% and 97%. One fresh attempt each, so some of that is variation.
 - **Several additions did nothing:** repository context and similar past changes, sending bug findings back to the coder, and a hosted model as fixer (one extra correct attempt in 30).
 
 ### What this does not show
@@ -43,7 +45,7 @@ The small column counts the eight soundly graded stories out of ten, three attem
 
 ### What is running and next
 
-Running now: the same tools on the 10 large private stories, where unsliced was 0 of 29. Queued: the tags-only arm on the 12 kubectl misses, to tell the tools from the slicing, and the other 8 stories of the plain sliced arm. Then, one swap at a time: the acceptance-test writer from Sonnet to a hosted open model, then to the local model; then the planner the same way. Each swap gives a number for what that piece costs. The paper's claim stands or falls on how much of the gain survives.
+Nothing is running. The queued arms are finished. Next, in the order the evidence points: choose among several attempts per slice (best-of-N), with tests as the filter and ranker, since the literature puts 8 to 17 points there and our misses are rules the coder nearly gets right; harden the tests first (run the full relevant tests, audit a random sample of stories); then, one swap at a time, the acceptance-test writer from Sonnet to a hosted open model and to the local model, and last the planner. Each swap gives a number for what that piece costs. The paper's claim stands or falls on how much of the gain survives.
 
 ## Question and hypothesis
 
@@ -213,21 +215,22 @@ One attempt per story. The local coder got no story that Sonnet missed. Of its 1
 
 **Control and slicing.** Stories picked because they failed once improve on a rerun partly by chance, so an unsliced repeat of the 12 first-try misses is the control. It got 7 of 12 right, so within two tries the local coder is right on 23 of 28 (82%) against Sonnet's 26 (93%). On medium changes the local coder is mostly inconsistent, not unable.
 
-**Sonnet slices plus deterministic tools** (see "Where deterministic tools fit") on the same 12:
+**Sonnet slices, with and without the deterministic tools** (see "Where deterministic tools fit") on the same 12:
 
-| Arm (the same 12 stories) | Right | Mean hidden tests passed |
-| --- | --- | --- |
-| Local coder, unsliced, second try | 7 | 69% |
-| Local coder, Sonnet slices, plain (paused after 4 stories) | 3 of 4 | not comparable |
-| **Local coder, Sonnet slices plus the tools** | **10** | **96%** |
-| Sonnet 5.5 alone | 10 | 97% |
+| Arm (the same 12 stories) | Right | Clean | Mean hidden tests passed | Mean minutes |
+| --- | --- | --- | --- | --- |
+| Local coder, unsliced, second try | 7 | 6 | 69% | 8 |
+| Local coder, Sonnet slices, plain | 9 | 6 | 95% | 35 |
+| Local coder, Sonnet slices plus tagged tests and the final check only | 10 | 9 | 96% | 55 |
+| Local coder, Sonnet slices plus all the tools | 10 | 8 | 96% | 95 |
+| Sonnet 5.5 alone | 10 | 8 | 97% | 2 |
 
-- **Level with Sonnet on these stories.** The two stories the tools arm misses (k-32845fc and k-6f08f37, both at 75% of hidden tests) are the two Sonnet misses as well. Against the unsliced second try it gained three stories (k-c236e6d, k-496606b, k-a324dea) and lost none.
-- **The final check did real work.** On several stories it found uncovered lines or rules with no tagged test, sent them back, and the second round cleared them (k-c236e6d went from 4 problems to 0 and then passed every hidden test).
-- **Not yet a solid result.** 10 of 12 against 7 of 12 is one attempt per story on 12 stories chosen because they failed once. A Fisher exact test on those counts gives p of about 0.4 two-sided (0.19 one-sided).
-- **The tools cannot yet be told apart from slicing.** The plain sliced control ran on only 4 stories before being paused. The tags-only run and the other 8 plain stories are queued.
-- **Two first attempts were discarded, and the choice matters.** k-c9b8fdf first ran while the machine slept for about eight hours, and its slices ended on wall-clock limits after two to seven turns. k-c236e6d first ended with the model unavailable during a stretch when the machine was awake; the cause is unknown (nearly full swap is the guess). Both were rerun after the harness was changed so that time limits ignore sleep, and the reruns are what is counted. With the first attempts counted the tools arm would be 8 of 12. Two counted stories (k-a324dea and k-3cb662b) each had one slice end on a time limit; both still passed every hidden test.
-- **Cost in time.** The 12 stories took between 22 and 308 minutes each on the local coder.
+- **Slicing points the same way as on the large changes, but 12 stories cannot confirm it.** It takes the local coder from 7 to 9 of 12 (p about 0.67). The tools arms add one story (k-3cb662b) over plain slicing, and the two tool arms differ on no story. That is well inside chance: 10 against 9 gives p = 1.0. The clear evidence for slicing is the large private changes.
+- **Level with Sonnet.** The two stories every sliced arm misses (k-32845fc and k-6f08f37) are the two Sonnet misses as well.
+- **The tagged-test check is the useful part, and it is cheap.** Tags only did as well as all the tools in 58% of the time. Coverage and mutation added time and no stories. The clean count rises from 6 to 8 or 9 largely because the tag check forces a test to be written, which "clean" requires, so that gain is partly by construction.
+- **Against the unsliced second try** the all-tools arm gained three stories (k-c236e6d, k-496606b, k-a324dea) and lost none. Plain slicing gained the same three and lost one (k-3cb662b, at 83% of hidden tests).
+- **Two first attempts of the all-tools arm were discarded, and the choice matters.** k-c9b8fdf first ran while the machine slept for about eight hours, and its slices ended on wall-clock limits after two to seven turns. k-c236e6d first ended with the model unavailable during a stretch when the machine was awake; the cause is unknown (nearly full swap is the guess). Both were rerun after the harness was changed so that time limits ignore sleep, and the reruns are what is counted. With the first attempts counted the all-tools arm would be 8 of 12.
+- **Not a solid result either way:** one attempt per story on 12 stories chosen because they failed once.
 
 Per-story rows for every arm, including the two discarded first attempts, are in `kubectl/results.csv`. The slice plans (`kubectl/slices/`) and requirement ledgers (`kubectl/ledgers/`) for the 12 stories are included, because they derive from public code.
 
@@ -259,6 +262,20 @@ We broke the job of solving a software problem into stages and asked, for each, 
 - **Broken slice.** A slice that ends out of turns on a broken build is thrown away and redone once, smaller.
 - **Sleep-proof limits.** Time limits use a clock that stops while the machine sleeps, and a request cut by sleep is retried and not counted as a failure.
 
+**Results on the ten large private changes** (one attempt each, Sonnet plans the slices; per-story rows in `results/per-story.csv`):
+
+| Arm | Right | Clean | Mean hidden tests passed |
+| --- | --- | --- | --- |
+| Local, unsliced | 0 of 29 attempts | | |
+| Local, Sonnet slices, plain | 5 of 10, then 4 of 8 | | |
+| **Local, Sonnet slices plus all the tools** | **6 of 10** | 5 | 96% |
+| Sonnet 5.5 alone | 29 of 30 attempts | 17 | |
+
+- **Six right, four near misses.** The four misses (H01, H06, H08, H09) scored 86% to 95% of hidden tests, one of them (H08) after running out of time on its last slice. The same changes were near misses without the tools.
+- **Not better than slicing alone, within chance.** 6 against 5 is one story on one attempt each.
+- **The final check cannot rescue a story that has not settled.** On the near misses most slices used all 80 turns, so the final check inherited far more than two rounds could fix (for H06, 9 problems found and 4 left).
+- **Longer final check.** Rerunning H01, H06 and H09 with four rounds of up to 200 turns got H06 right (95% to 100%) and moved H09 from 86% to 98% and H01 from 95% to 97% (369 minutes against 184). One fresh attempt each, so part of any change is variation between attempts.
+
 Each piece has a unit test on a small Go fixture (`harness/test/local-coder-eval-tools.test.mjs`). The frontier plan is kept for stage 3; fixing local planning comes after the rest works.
 
 ## Related work
@@ -280,7 +297,7 @@ Nothing here yet supports a general claim.
 - The people building the system also wrote the tasks and graders.
 - The unsound stories were found only because the frontier model failed them. Stories it passes have not had the same scrutiny.
 - The eight sound stories no longer separate strong setups: Sonnet scores full marks on them.
-- The tools result on kubectl is 10 of 12 against 7 of 12 for the control: not statistically solid, and the plain sliced control covers only 4 stories.
+- The tools add about one story on kubectl (10 against 9 of 12) and one on the large changes (6 against 5 of 10): inside chance. The 12 kubectl stories were chosen because the local coder failed them once.
 - Two kubectl first attempts were discarded for machine sleep or an unavailable model and rerun; counting the first attempts the tools arm is 8 of 12.
 - The retrospective classification of failing tests was made once, by a model, on 8 attempts.
 
@@ -299,7 +316,7 @@ Nothing here yet supports a general claim.
 - **Paired measurement.** Each attempt is also graded just before the bug review speaks, so its effect is seen within the same attempt.
 - **Training.** Fine-tuning on past changes is deferred; much of that code was written by commercial models whose terms restrict training on their output.
 
-**Status, 30 December.** Slicing with Sonnet's plans is the only setup so far that gets the local coder anywhere on the large stories (about half), and on kubectl a frontier plan plus deterministic tools reached Sonnet's level on the 12 misses. The tools are being run on the 10 large private stories. Next: the tags-only arm and the rest of the plain sliced arm to separate the tools from the slicing; then the acceptance-test writer swapped to a hosted open model and to the local model; last, the planner swapped to the local model.
+**Status, 2 January.** Slicing with Sonnet's plans is the lever that works (kubectl 7 to 9 of 12; large changes 0 of 29 to about half). The deterministic tools add about one story and cost up to 2.7 times the time, with the tagged-test check giving most of what they give. A longer final check helped a little. No local-only result is shown yet: the best arms all rely on a frontier planner. Next: best-of-N per slice with the tests as filter and ranker, hardening the tests, then the swaps of test writer and planner.
 
 ## Appendix A. Literature survey (28 December)
 

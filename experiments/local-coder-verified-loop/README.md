@@ -1,6 +1,6 @@
 # Local coding model with a verified agent loop
 
-**Status (30 December 2026):** harness, results and a public suite are published; the private stories' tests are not included. The kubectl suite in [`kubectl/`](kubectl/) can be rebuilt and rerun by anyone. Large-story runs with the deterministic tools are in progress.
+**Status (2 January 2027):** harness, results and a public suite are published; the private stories' tests are not included. The kubectl suite in [`kubectl/`](kubectl/) can be rebuilt and rerun by anyone. The deterministic-tools arms on kubectl and on the large stories are finished and reported.
 
 **Paper:** [`PAPER.md`](PAPER.md) is the full write-up; this README is the short version with the data.
 
@@ -40,6 +40,8 @@ Reading (judgment): on small changes the loop helps the local coder (about 4 mor
 | Local coder, unsliced, up to 400 turns | 10 | 0 |
 | Local coder, slices planned by Sonnet | 18 | 9 (5 of 10, then 4 of 8) |
 | Local coder, Sonnet slices, then a finishing stage against an acceptance test (six stories with a fair test) | 6 | 4 (the same six stories without the test: 6 of 11 attempts) |
+| Local coder, Sonnet slices plus all the deterministic tools | 10 | 6 (5 clean, mean hidden pass 96%) |
+| Local coder, the three near misses again with a longer final check (4 rounds of up to 200 turns) | 3 | 1 (the other two moved from 86% and 95% to 98% and 97%) |
 | Local coder, slices planned by the local model | 9 | 0 |
 | Local coder, one slice per source file | 2 | 0 (stopped early) |
 | Claude Sonnet 5.5 | 30 | 29 |
@@ -50,15 +52,17 @@ Reading (judgment): the gap opens on larger changes, and what closes part of it 
 
 Per-story rows for every arm: [`kubectl/results.csv`](kubectl/results.csv). Stories, commits and briefs: [`kubectl/stories.json`](kubectl/stories.json). Slice plans and requirement ledgers for the 12 first-try misses: [`kubectl/slices/`](kubectl/slices/) and [`kubectl/ledgers/`](kubectl/ledgers/).
 
-| Arm | Stories | Right |
-| --- | --- | --- |
-| Claude Sonnet 5.5, own tools | 28 | 26 |
-| Local coder, loop on, unsliced, first try | 28 | 16 |
-| Local coder, unsliced, second try on the 12 first-try misses | 12 | 7 (23 of 28 within two tries) |
-| Local coder, Sonnet slices, plain (paused) | 4 of the 12 | 3 |
-| Local coder, Sonnet slices plus deterministic tools | 12 (two first attempts discarded for machine sleep or an unavailable model, then rerun) | 10 (8 counting the discarded first attempts) |
+| Arm | Stories | Right | Clean | Mean minutes |
+| --- | --- | --- | --- | --- |
+| Claude Sonnet 5.5, own tools | 28 | 26 | 21 | 1.6 |
+| Local coder, loop on, unsliced, first try | 28 | 16 | 11 | 10.8 |
+| Local coder, unsliced, second try on the 12 first-try misses | 12 | 7 (23 of 28 within two tries) | 6 | 8 |
+| Local coder, Sonnet slices, plain | 12 | 9 | 6 | 35 |
+| Local coder, Sonnet slices plus tagged tests and final check only | 12 | 10 | 9 | 55 |
+| Local coder, Sonnet slices plus all the tools | 12 (two first attempts discarded for machine sleep or an unavailable model, then rerun) | 10 (8 counting the discarded first attempts) | 8 | 95 |
+| Sonnet 5.5 alone, same 12 stories | 12 | 10 | 8 | 2 |
 
-Reading (judgment): on these stories the tools arm is level with Sonnet (10 of 12, and the same two stories missed), but 10 against 7 on 12 stories is not statistically solid (Fisher exact p about 0.4 two-sided), and the plain sliced control covers only 4 stories, so the tools cannot yet be told apart from the slicing.
+Reading (judgment): slicing points the same way as on the large changes (7 to 9 of 12) but 12 stories cannot confirm it (Fisher exact p about 0.67). The tools add at most one story over plain slicing (10 against 9, p = 1.0), and tags only did as well as all the tools in 58% of the time. The higher clean count comes partly from the tag check forcing a test to be written.
 
 ## What is not included, and why
 
