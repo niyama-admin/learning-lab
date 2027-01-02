@@ -1,0 +1,60 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1309756,
+  "slices": [
+    {
+      "title": "Make WaitOptions hold slices and loop over them in RunWaitContext",
+      "instructions": "This slice is a pure refactor. Behaviour must not change, and the build and all existing tests must pass at the end. Leave WaitFlags, the --for flag and conditionFuncFor alone, apart from the small wiring in ToOptions described below.\n\nIn pkg/cmd/wait/wait.go, change the WaitOptions fields. `ForCondition string` becomes `ForCondition []string`. `ConditionFn ConditionFunc` becomes `ConditionFn []ConditionFunc`.\n\nAdd an unexported helper `func hasCondition(conditions []string, want string) bool`. It returns true if any entry equals `want` under strings.EqualFold.\n\nIn RunWaitContext, replace `strings.ToLower(o.ForCondition) == \"create\"` with `hasCondition(o.ForCondition, \"create\")`. Replace the `isForDelete` computation with `hasCondition(o.ForCondition, \"delete\")`.\n\nIn visitFunc, replace the single call `o.ConditionFn(ctx, info, o)` with a loop over `o.ConditionFn`, in order. For each fn, call it and keep the returned finalObject, success and err. If success is false, return err. If err is nil, return the existing `fmt.Errorf(\"%v unsatisfied for unknown reason\", finalObject)`. If every fn succeeded, print the last finalObject with `o.Printer.PrintObj(finalObject, o.Out)` and return nil. Keep the existing behaviour for success and for the error case. If o.ConditionFn is empty, the loop does nothing and visitFunc returns nil.\n\nIn ToOptions, the flag is still a single string for now. Build the options with `ForCondition: []string{flags.ForCondition}` and `ConditionFn: []ConditionFunc{conditionFn}`.\n\nIn pkg/cmd/delete/delete.go, around line 467, change the waitOptions to `ConditionFn: []cmdwait.ConditionFunc{cmdwait.IsDeleted}`. Do not set ForCondition there.\n\nIn pkg/cmd/wait/wait_test.go, fix every WaitOptions literal to the new types. The literals are near the lines that set `ConditionFn:`, which are around 599, 1009, 1079, 1111, 1362 and 1627.\n- Wrap each ConditionFn value in `[]ConditionFunc{...}`.\n- Change `ForCondition: \"create\"` to `[]string{\"create\"}`.\n- Change `ForCondition: \"delete\"` to `[]string{\"delete\"}`.",
+      "files": [
+        "pkg/cmd/wait/wait.go",
+        "pkg/cmd/delete/delete.go",
+        "pkg/cmd/wait/wait_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/cmd/... succeeds",
+        "go test ./pkg/cmd/wait/... ./pkg/cmd/delete/... passes",
+        "WaitOptions.ForCondition is []string and WaitOptions.ConditionFn is []ConditionFunc",
+        "delete.go uses a one-element slice containing cmdwait.IsDeleted"
+      ]
+    },
+    {
+      "title": "Add RunWaitContext tests for multiple ConditionFns",
+      "instructions": "Only change pkg/cmd/wait/wait_test.go. Add a new test function `TestWaitMultipleConditionFns`. Follow the setup used by TestWaitForCreate and by the other RunWaitContext tests in that file: a fake dynamic client, `genericclioptions.NewSimpleFakeResourceFinder` with one `*resource.Info`, `printers.NewDiscardingPrinter()` and `genericiooptions.NewTestIOStreamsDiscard()`.\n\nDefine small local ConditionFuncs in the test.\n- An `ok` func returns the object, true and nil, and records that it was called, for example by appending to a slice of strings.\n- A `fail` func returns the object, false and `errors.New(\"first failure\")`.\n- A `fail2` func returns the object, false and `errors.New(\"second failure\")`.\n\nUse table cases with `ConditionFn` set to these slices.\n1. {ok, ok} returns nil, and both funcs were called in order.\n2. {ok, fail, fail2} returns an error containing \"first failure\", and fail2 is never called.\n3. {fail, ok} returns an error containing \"first failure\", and ok is never called.\n\nAlso add a case where the ForCondition entry is the mixed-case `[]string{\"Delete\"}` with an empty infos list and a single ok func. It returns nil, which shows case-insensitive matching and that a missing resource is tolerated. If `errors` is not yet imported in the test file, add the import.",
+      "files": [
+        "pkg/cmd/wait/wait_test.go"
+      ],
+      "doneWhen": [
+        "go test ./pkg/cmd/wait/... passes",
+        "TestWaitMultipleConditionFns covers the all-succeed case, the stop-at-first-failure case and the case-insensitive Delete case"
+      ]
+    },
+    {
+      "title": "Rename the parser to conditionFuncsFor taking a slice",
+      "instructions": "In pkg/cmd/wait/wait.go, rename `conditionFuncFor` to `conditionFuncsFor(conditions []string, errOut io.Writer) ([]ConditionFunc, error)`.\n\nIf `len(conditions) == 0`, return `nil, fmt.Errorf(\"unrecognized condition: %q\", conditions)`.\n\nOtherwise loop over the values in order and parse each one with the existing switch logic. The best way is to move that logic into a new unexported helper `conditionFuncFor(condition string, errOut io.Writer) (ConditionFunc, error)` and call it in the loop. Return the first error unchanged. That keeps the `unrecognized condition: %q` error, which uses the offending value, and the jsonpath errors. Append each result to the output slice.\n\nUpdate the call in ToOptions to `conditionFuncsFor([]string{flags.ForCondition}, flags.ErrOut)`. Then assign the result directly to `ConditionFn`.\n\nIn pkg/cmd/wait/wait_test.go, update the existing table test that calls `conditionFuncFor(test.condition, io.Discard)` (around line 1746) to call `conditionFuncsFor([]string{test.condition}, io.Discard)`. Add a new test `TestConditionFuncsForMultiple` with these cases.\n- `[]string{\"create\", \"condition=Ready\", \"jsonpath={.status.phase}=Running\"}` returns 3 funcs and no error.\n- `[]string{\"delete\", \"bogus\"}` returns an error containing `unrecognized condition: \"bogus\"`.\n- A nil slice and an empty slice each return an error containing `unrecognized condition:`.\n- `[]string{\"CREATE\", \"Delete\"}` returns 2 funcs.\n- `[]string{\"jsonpath=\"}` returns an error containing \"jsonpath expression cannot be empty\". If that exact message is not what the code produces for this input, use another input that triggers it and check the actual error.",
+      "files": [
+        "pkg/cmd/wait/wait.go",
+        "pkg/cmd/wait/wait_test.go"
+      ],
+      "doneWhen": [
+        "go test ./pkg/cmd/wait/... passes",
+        "conditionFuncsFor exists with the specified signature and conditionFuncFor is only an internal single-value helper",
+        "an empty or nil conditions slice returns an error"
+      ]
+    },
+    {
+      "title": "Make --for repeatable and update help text",
+      "instructions": "In pkg/cmd/wait/wait.go, change `WaitFlags.ForCondition` from string to `[]string`.\n\nIn AddFlags, replace `cmd.Flags().StringVar(&flags.ForCondition, \"for\", ...)` with `cmd.Flags().StringArrayVar(&flags.ForCondition, \"for\", flags.ForCondition, ...)`. Use StringArray rather than StringSlice so that commas inside jsonpath values are not split. Keep the existing help text, and append a sentence saying that the flag can be repeated, that multiple conditions are AND'ed and evaluated sequentially, and that `create` is always waited for first.\n\nIn ToOptions, call `conditionFuncsFor(flags.ForCondition, flags.ErrOut)` and set `ForCondition: flags.ForCondition`. Remove the temporary single-element wrapping from the previous slice.\n\nUpdate the `Use` string of NewCmdWait so it shows that `--for` can be repeated. This is optional wording, but keep it valid.\n\nIn waitLong, add one sentence saying that `--for` can be given multiple times and that the conditions are AND'ed sequentially.\n\nAdd examples to waitExample, in the same style as the existing ones. First, `# Wait for the pod \"busybox1\" to be Ready and have phase Running`, with `kubectl wait --for=condition=Ready --for=jsonpath='{.status.phase}'=Running pod/busybox1`. Second, `# Wait for the secret \"busybox1\" to be created and then to have a value`, with `kubectl wait --for=create --for=jsonpath='{.data}' secret/busybox1`.\n\nIn pkg/cmd/wait/wait_test.go, add `TestWaitFlagsForRepeatable`. It builds `NewWaitFlags(nil, genericiooptions.NewTestIOStreamsDiscard())` and a `cobra.Command` via `cmd := &cobra.Command{}`. It calls `flags.AddFlags(cmd)`, then `cmd.ParseFlags([]string{\"--for=create\", \"--for=condition=Ready\", \"--for=jsonpath={.a,.b}=x\"})`. It asserts that `flags.ForCondition` equals `[]string{\"create\", \"condition=Ready\", \"jsonpath={.a,.b}=x\"}` in order. Use reflect.DeepEqual or the cmp package, whichever the file already imports. Import cobra in the test file if needed. If AddFlags with a nil RESTClientGetter fails, it should not, because AddFlags only registers flags.",
+      "files": [
+        "pkg/cmd/wait/wait.go",
+        "pkg/cmd/wait/wait_test.go"
+      ],
+      "doneWhen": [
+        "go build ./... succeeds",
+        "go test ./pkg/cmd/wait/... ./pkg/cmd/delete/... passes",
+        "--for can be repeated and the values are stored in order in WaitFlags.ForCondition",
+        "the help text and examples mention multiple AND'ed sequential conditions"
+      ]
+    }
+  ]
+}

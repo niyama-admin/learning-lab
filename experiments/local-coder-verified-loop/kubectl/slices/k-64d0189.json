@@ -1,0 +1,57 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1043634,
+  "slices": [
+    {
+      "title": "Refactor ValidateBytes into a per-object helper and add a recording test verifier",
+      "instructions": "In pkg/validation/schema.go, keep behaviour identical but restructure paramVerifyingSchema. Add a method `func (c *paramVerifyingSchema) verifyObject(obj interface{}) error` that holds the current per-object logic: call getObjectKind(obj) and return utilerrors.NewAggregate(errs) if errs is not nil, then return c.verifier.HasSupport(gvk). Do not handle the unsupported-error switch in it. Change ValidateBytes so it calls parse(data), then verifyObject(obj). If the result is not nil and resource.IsParamUnsupportedError(err) is true, run the existing switch on c.directive (Strict returns c.schema.ValidateBytes(data), Warn logs the existing klog warning, default logs the existing 'unexpected directive' warning) and return nil in the Warn and default cases. Any other error or nil is returned as before. Keep the existing messages. In pkg/validation/schema_test.go, add a test helper type `recordingVerifier` with fields `calls []schema.GroupVersionKind`, `unsupportedKinds map[string]bool`, and `errKinds map[string]error`. Its HasSupport(gvk schema.GroupVersionKind) error appends gvk to calls, returns errKinds[gvk.Kind] if present, returns resource.NewParamUnsupportedError(gvk, resource.QueryParamFieldValidation) if unsupportedKinds[gvk.Kind], else nil. Also add a type `countingSchema` with an int field `count` whose ValidateBytes increments it and returns nil. Add one test, TestParamVerifyingSchemaSingleObjectRecordsKind, that validates a Pod with the recording verifier and asserts exactly one call with Kind Pod. The existing tests must still pass.",
+      "files": [
+        "pkg/validation/schema.go",
+        "pkg/validation/schema_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/validation/... succeeds",
+        "go test ./pkg/validation/... passes including the new test and TestParamVerifyingSchema",
+        "Behaviour for non-list objects is unchanged"
+      ]
+    },
+    {
+      "title": "Check flat lists per item",
+      "instructions": "In pkg/validation/schema.go, change the checking so an object is a list when it is a map[string]interface{} whose \"items\" value is a []interface{}. Add `func (c *paramVerifyingSchema) verifyAll(obj interface{}) (unsupported bool, err error)`. If obj is a list, loop over every item and call verifyAll(item) on each (this makes it recursive). Never call getObjectKind or the verifier for the list object itself. For a non-list obj call verifyObject(obj). Each result is classified like this: if the error satisfies resource.IsParamUnsupportedError, set unsupported = true and continue. If it is another non-nil error, collect it into a []error. Do not stop early, so every item is checked. After the loop, return unsupported plus utilerrors.NewAggregate of the collected errors (nil when empty). That way a real error such as 'openapi v3 error' on a later item is returned, not hidden by an earlier unsupported item. An item that is not a map, or has no kind, goes through verifyObject and so produces the existing getObjectKind errors, including 'kind not set'. An empty items array makes no calls and returns false, nil. In ValidateBytes, call verifyAll(obj). If err is not nil, return it. If unsupported is true, run the existing directive switch (Strict runs c.schema.ValidateBytes(data) once on the whole data, Warn logs and skips). Otherwise return nil. In pkg/validation/schema_test.go, add table tests using recordingVerifier and countingSchema. (1) A v1 List with a Pod and a Service, all supported, under Strict: no error, the recorded kinds are exactly Pod and Service in order, none is List, and countingSchema.count is 0. (2) A List with a supported Pod and an unsupported Service: count is 1 under Strict and 0 under Warn, both with no error. Existing tests must still pass.",
+      "files": [
+        "pkg/validation/schema.go",
+        "pkg/validation/schema_test.go"
+      ],
+      "doneWhen": [
+        "A supported List of Pod and Service asks the verifier about Pod and Service only, and the client-side schema is never run",
+        "A mixed list runs the client-side schema once under Strict and never under Warn",
+        "All existing tests pass"
+      ]
+    },
+    {
+      "title": "Test error ordering, missing kind, nesting and empty lists",
+      "instructions": "This slice should need no production change. Only edit pkg/validation/schema.go if a test below fails because of a bug in the list logic from the previous slice. In pkg/validation/schema_test.go, add tests using recordingVerifier and countingSchema. (1) An unsupported item followed by an item whose kind is in errKinds with errors.New(\"openapi v3 error\"): ValidateBytes returns an error containing 'openapi v3 error' under both Strict and Warn, and the client-side schema count is 0. Use require or strings.Contains for the check. (2) A List whose item has apiVersion but no kind: the error contains 'kind not set'. (3) A nested list: a List containing a Pod and an inner ServiceList that holds two Services. The recorded kinds are Pod, Service, Service, with no List or ServiceList. (4) An empty list, `{\"apiVersion\":\"v1\",\"kind\":\"List\",\"items\":[]}`: no error, zero recorded calls, count is 0 under Strict. (5) A top-level object without an items array, such as a Pod, is still checked by its own kind. Keep the tests as one table-driven test where it fits.",
+      "files": [
+        "pkg/validation/schema_test.go",
+        "pkg/validation/schema.go"
+      ],
+      "doneWhen": [
+        "All five new test cases pass",
+        "go test ./pkg/validation/... passes"
+      ]
+    },
+    {
+      "title": "Factory-level test for List and ServiceList in Strict mode",
+      "instructions": "In pkg/cmd/util/factory_client_access_test.go, add a test next to TestValidatorDoesNotFallbackToOpenAPIV2 and reuse the same setup: panicV2Discovery, fakeClientConfig, genericclioptions.NewTestConfigFlags().WithClientConfig(...).WithDiscoveryClient(disc), NewFactory(flags), and f.Validator(metav1.FieldValidationStrict). Read that test again before writing the new one. In the existing test the v3 client returns ForcedErr, so the Pod check fails. Use a v3 client that makes the verifier report support for Pod and Service, so HasSupport returns nil for both. To do this, find the verifier used by the factory's Validator (look at the Validator method in pkg/cmd/util/factory_client_access.go and at the resource.Verifier implementation in k8s.io/cli-runtime, and look at how openapitest.NewFakeClient is configured, for example with the testdata it provides). Make the fake v3 client serve the minimum data that makes it report fieldValidation support for these kinds. Do not edit non-test files other than the ones allowed. Then validate two manifests with require.NoError: a `v1` `List` with one Pod item and one Service item, and a `v1` `ServiceList` with Service items. panicV2Discovery already fails the test on any OpenAPI v2 access, which proves there is no fallback. If the fake client cannot be configured to report support, fall back to a verifier error case: use ForcedErr = errors.New(\"openapi v3 error\") and assert the List error contains that text, which still proves the verifier was consulted per item and v2 was not used. State in a comment which approach was used.",
+      "files": [
+        "pkg/cmd/util/factory_client_access_test.go"
+      ],
+      "doneWhen": [
+        "The new test passes with no OpenAPI v2 fallback",
+        "TestValidatorDoesNotFallbackToOpenAPIV2 still passes",
+        "go test ./pkg/cmd/util/... passes"
+      ]
+    }
+  ]
+}

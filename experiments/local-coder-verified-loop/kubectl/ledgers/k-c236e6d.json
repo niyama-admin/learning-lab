@@ -1,0 +1,103 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "The --for flag is repeatable, and the values are stored in order as a []string without splitting on commas.",
+      "quote": "The `--for` flag becomes repeatable (a string array)"
+    },
+    {
+      "id": "R2",
+      "text": "Multiple conditions are AND'ed and evaluated sequentially.",
+      "quote": "conditions are AND'ed and evaluated sequentially"
+    },
+    {
+      "id": "R3",
+      "text": "conditionFuncsFor returns one ConditionFunc per --for value, in order.",
+      "quote": "It returns one ConditionFunc per `--for` value, in order."
+    },
+    {
+      "id": "R4",
+      "text": "Values create and delete are matched case-insensitively when parsing conditions.",
+      "quote": "with `create` and `delete` matched case-insensitively"
+    },
+    {
+      "id": "R5",
+      "text": "An unrecognized value returns the error unrecognized condition: %q with the offending value.",
+      "quote": "An unrecognized value must return the error `unrecognized condition: %q`"
+    },
+    {
+      "id": "R6",
+      "text": "Errors from jsonpath parsing, such as an empty expression, still propagate.",
+      "quote": "Errors from jsonpath parsing, such as `jsonpath expression cannot be empty`, still propagate."
+    },
+    {
+      "id": "R7",
+      "text": "conditionFuncsFor with no conditions (nil or empty) returns an unrecognized condition error formatted with the slice, so a missing --for is an error.",
+      "quote": "That way a missing `--for` is an error."
+    },
+    {
+      "id": "R8",
+      "text": "RunWaitContext treats create and delete as present if any ForCondition entry matches case-insensitively.",
+      "quote": "treat `create` and `delete` as present if any entry in `ForCondition` matches case-insensitively"
+    },
+    {
+      "id": "R9",
+      "text": "RunWaitContext runs every ConditionFn against each resource in order, stops at the first failure and returns its error.",
+      "quote": "It stops at the first one that fails and returns its error."
+    },
+    {
+      "id": "R10",
+      "text": "If create is among the conditions, it is always waited for first.",
+      "quote": "If `create` is among them, it is always waited for first."
+    },
+    {
+      "id": "R11",
+      "text": "kubectl delete's wait options use a one-element ConditionFn slice containing cmdwait.IsDeleted.",
+      "quote": "Update `kubectl delete` so its wait options use a one-element slice containing `cmdwait.IsDeleted`."
+    },
+    {
+      "id": "R12",
+      "text": "Existing create and delete behaviour of RunWaitContext is preserved with ConditionFn []ConditionFunc and ForCondition []string.",
+      "quote": "keeps the existing create and delete behavior"
+    },
+    {
+      "id": "R13",
+      "text": "Flag help says multiple conditions are AND'ed sequentially, and the command help gains examples of multiple --for.",
+      "quote": "Update the flag help to say multiple conditions are AND'ed sequentially, and add examples to the command help."
+    },
+    {
+      "id": "R14",
+      "text": "All ConditionFns must succeed for RunWaitContext to return nil, and the first failure's error is returned.",
+      "quote": "all must succeed for RunWaitContext to return nil, and the first failure's error is returned"
+    }
+  ],
+  "covers": [
+    [
+      "R8",
+      "R9",
+      "R11",
+      "R12",
+      "R14"
+    ],
+    [
+      "R2",
+      "R8",
+      "R9",
+      "R14"
+    ],
+    [
+      "R3",
+      "R4",
+      "R5",
+      "R6",
+      "R7"
+    ],
+    [
+      "R1",
+      "R10",
+      "R13"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

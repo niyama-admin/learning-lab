@@ -1,0 +1,115 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "The kubectl top node --show-swap flag has the help text 'Print node resources related to swap memory.'",
+      "quote": "Print node resources related to swap memory."
+    },
+    {
+      "id": "R2",
+      "text": "The kubectl top pod --show-swap flag has the help text 'Print pod resources related to swap memory.'",
+      "quote": "Print pod resources related to swap memory."
+    },
+    {
+      "id": "R3",
+      "text": "TopNodeOptions and TopPodOptions each have an exported bool field ShowSwap.",
+      "quote": "get an exported bool field `ShowSwap`"
+    },
+    {
+      "id": "R4",
+      "text": "NewTopCmdPrinter takes a second argument, showSwap bool, and the printer no longer uses package-level column and resource variables.",
+      "quote": "NewTopCmdPrinter(out io.Writer, showSwap bool)"
+    },
+    {
+      "id": "R5",
+      "text": "Without swap, node and pod output stays byte-for-byte identical to the current output.",
+      "quote": "Without swap, output must be byte-for-byte identical to today's."
+    },
+    {
+      "id": "R6",
+      "text": "With swap, node output appends the columns SWAP(bytes) and SWAP(%).",
+      "quote": "node output appends columns `SWAP(bytes)` and `SWAP(%)`"
+    },
+    {
+      "id": "R7",
+      "text": "With swap, pod output appends the column SWAP(bytes), shown in Mi like memory from the 'swap' usage key.",
+      "quote": "pod output appends `SWAP(bytes)`"
+    },
+    {
+      "id": "R8",
+      "text": "Per-pod swap is the sum of swap over its containers (for example 1Mi and 3Mi give 4Mi).",
+      "quote": "Per-pod swap is the sum over its containers."
+    },
+    {
+      "id": "R9",
+      "text": "Sorting and --sum keep working with the swap changes.",
+      "quote": "Sorting and `--sum` must still work."
+    },
+    {
+      "id": "R10",
+      "text": "NewPodMetricsSorter accepts the list of measured resources ([]v1.ResourceName) as an extra final argument.",
+      "quote": "needs to accept the list of measured resources as an extra final argument"
+    },
+    {
+      "id": "R11",
+      "text": "Node swap capacity comes from Status.NodeInfo.Swap.Capacity (bytes) and is the available amount for the swap percentage.",
+      "quote": "swap capacity comes from the node's `Status.NodeInfo.Swap.Capacity`"
+    },
+    {
+      "id": "R12",
+      "text": "A node with no swap status or no capacity is marked as missing swap, and both its swap columns print <unknown>.",
+      "quote": "mark swap as missing so its swap cells print `<unknown>` in both swap columns"
+    },
+    {
+      "id": "R13",
+      "text": "The printer method RegisterMissingResource(nodeName, resourceName string) records that a node lacks a resource and ignores duplicates.",
+      "quote": "records that a node lacks a resource and ignores duplicates"
+    },
+    {
+      "id": "R14",
+      "text": "A zero available amount gives 0% rather than a division error or panic.",
+      "quote": "A zero available amount must give 0% rather than a division error."
+    },
+    {
+      "id": "R15",
+      "text": "An exported constant ResourceSwap = \"swap\" is added.",
+      "quote": "Add exported `const ResourceSwap = \"swap\"`"
+    }
+  ],
+  "covers": [
+    [
+      "R4",
+      "R5",
+      "R9",
+      "R10",
+      "R15"
+    ],
+    [
+      "R5",
+      "R7",
+      "R8",
+      "R9"
+    ],
+    [
+      "R5",
+      "R6",
+      "R12",
+      "R13",
+      "R14"
+    ],
+    [
+      "R2",
+      "R3",
+      "R7"
+    ],
+    [
+      "R1",
+      "R3",
+      "R6",
+      "R11",
+      "R12"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 2
+}

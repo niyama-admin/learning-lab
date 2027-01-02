@@ -1,0 +1,95 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "Package kuberc exports constant KubeRCOriginalCommandAnnotation with value \"kubectl.kubernetes.io/original-command\".",
+      "quote": "KubeRCOriginalCommandAnnotation in package kuberc with the value \"kubectl.kubernetes.io/original-command\""
+    },
+    {
+      "id": "R2",
+      "text": "Preferences.Apply sets the annotation in the affected command's Annotations map, creating the map if it is nil.",
+      "quote": "creating the map if it is nil"
+    },
+    {
+      "id": "R3",
+      "text": "For a defaults override, the annotation is the command args joined by spaces, then ' --<flag>=<default>' for each applied default.",
+      "quote": "the command args joined by spaces, followed by one ` --<flag>=<default>` for each kuberc default actually applied"
+    },
+    {
+      "id": "R4",
+      "text": "Flags the user passed explicitly are not added to the defaults-override annotation.",
+      "quote": "Flags the user passed explicitly are not added."
+    },
+    {
+      "id": "R5",
+      "text": "For an alias, the annotation starts with the alias's underlying command, followed by ' --<flag>=<default>' for each alias option applied.",
+      "quote": "the annotation starts with the alias's underlying command"
+    },
+    {
+      "id": "R6",
+      "text": "The alias annotation then adds the remaining user args with the alias name removed.",
+      "quote": "remaining user args, with the alias name removed"
+    },
+    {
+      "id": "R7",
+      "text": "The alias annotation includes the prepend and append args from kuberc.",
+      "quote": "The prepend and append args from kuberc must also appear in it."
+    },
+    {
+      "id": "R8",
+      "text": "With kuberc enabled, NewKubectlCommand wraps the root PersistentPreRunE and, if the running command has the annotation, logs `original command: %q` at klog V(1).",
+      "quote": "log `original command: %q` at klog V(1)"
+    },
+    {
+      "id": "R9",
+      "text": "The logged value is the root command name, a space, then the annotation (e.g. \"kubectl <annotation>\").",
+      "quote": "the root command name, a space, then the annotation"
+    },
+    {
+      "id": "R10",
+      "text": "After logging, the wrapper calls the previously existing PersistentPreRunE and returns its result.",
+      "quote": "call the previously existing PersistentPreRunE"
+    },
+    {
+      "id": "R11",
+      "text": "The wrapping happens only when kuberc is not disabled.",
+      "quote": "when kuberc is not disabled, wrap the root command's PersistentPreRunE"
+    },
+    {
+      "id": "R12",
+      "text": "Existing alias and override behavior, including errors and explicit flags taking precedence, is unchanged.",
+      "quote": "Existing alias and override behavior, including errors and explicit flags taking precedence, is unchanged."
+    },
+    {
+      "id": "R13",
+      "text": "Tests cover the new annotation behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R1",
+      "R2",
+      "R3",
+      "R4",
+      "R12",
+      "R13"
+    ],
+    [
+      "R2",
+      "R5",
+      "R6",
+      "R7",
+      "R12",
+      "R13"
+    ],
+    [
+      "R8",
+      "R9",
+      "R10",
+      "R11"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

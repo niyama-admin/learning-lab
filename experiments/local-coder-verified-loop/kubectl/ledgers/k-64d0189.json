@@ -1,0 +1,89 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "An object whose items field is an array is treated as a list and checked per item, never by the list's own kind.",
+      "quote": "treated as a list and checked per item"
+    },
+    {
+      "id": "R2",
+      "text": "The list's own kind (List, ServiceList) must not be passed to the verifier.",
+      "quote": "The list's own kind must not be passed to the verifier"
+    },
+    {
+      "id": "R3",
+      "text": "A non-list object is still checked by its own kind.",
+      "quote": "A non-list object is still checked by its own kind"
+    },
+    {
+      "id": "R4",
+      "text": "Nested lists are checked recursively, so verification happens per leaf item.",
+      "quote": "nested lists are checked by their leaf items"
+    },
+    {
+      "id": "R5",
+      "text": "An empty list asks the verifier nothing, is treated as supported, and runs no client-side validation.",
+      "quote": "An empty list asks the verifier nothing and is treated as supported"
+    },
+    {
+      "id": "R6",
+      "text": "If any item is unsupported, Strict runs the wrapped client-side schema once and Warn skips it.",
+      "quote": "Strict runs the wrapped client-side schema, and Warn skips it"
+    },
+    {
+      "id": "R7",
+      "text": "All items are checked even after an unsupported item.",
+      "quote": "Keep checking all items after an unsupported one"
+    },
+    {
+      "id": "R8",
+      "text": "A different verifier error on a later item is returned and not hidden by an earlier unsupported item.",
+      "quote": "must be returned and not hidden by an earlier unsupported item"
+    },
+    {
+      "id": "R9",
+      "text": "An item with no kind produces an error containing \"kind not set\".",
+      "quote": "An item with no kind must produce an error containing \"kind not set\""
+    },
+    {
+      "id": "R10",
+      "text": "When all items are supported, Strict validation of a v1 List of Pod and Service makes no client-side schema call.",
+      "quote": "the client-side schema never run"
+    },
+    {
+      "id": "R11",
+      "text": "Through the factory validator in Strict mode, a List of Pods and a ServiceList of Services validate with no error and no OpenAPI v2 fallback.",
+      "quote": "must validate with no error and no OpenAPI v2 fallback"
+    },
+    {
+      "id": "R12",
+      "text": "Existing kind-extraction error handling is reused for item errors.",
+      "quote": "Use the existing kind-extraction error handling"
+    }
+  ],
+  "covers": [
+    [
+      "R3",
+      "R12"
+    ],
+    [
+      "R1",
+      "R2",
+      "R6",
+      "R7",
+      "R10"
+    ],
+    [
+      "R3",
+      "R4",
+      "R5",
+      "R8",
+      "R9"
+    ],
+    [
+      "R11"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

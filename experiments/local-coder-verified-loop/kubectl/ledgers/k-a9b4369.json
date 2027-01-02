@@ -1,0 +1,118 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "Rollback on StatefulSet or DaemonSet patches the API server with only the spec.template replace patch, ignoring extra metadata or spec fields in the revision data.",
+      "quote": "patches the API server with only the spec.template replace patch"
+    },
+    {
+      "id": "R2",
+      "text": "getTemplatePatch returns JSON of the form {\"spec\":{\"template\":{...,\"$patch\":\"replace\"}}} built only from the object's spec.template.",
+      "quote": "{\"spec\":{\"template\":{...,\"$patch\":\"replace\"}}}"
+    },
+    {
+      "id": "R3",
+      "text": "getTemplatePatch accepts a ControllerRevision (using its Data.Raw), a DaemonSet or a StatefulSet.",
+      "quote": "It accepts a `*appsv1.ControllerRevision`, `*appsv1.DaemonSet` or `*appsv1.StatefulSet`"
+    },
+    {
+      "id": "R4",
+      "text": "Large integers in the template, such as 9007199254740993, must survive the patch unchanged without rounding.",
+      "quote": "Large integers in the template must not be rounded."
+    },
+    {
+      "id": "R5",
+      "text": "A revision with no pod template makes getTemplatePatch return the error `revision N has no pod template`, with N the revision number.",
+      "quote": "return the error `revision N has no pod template` for a revision"
+    },
+    {
+      "id": "R6",
+      "text": "getTemplatePatch returns an error for other unsupported object types.",
+      "quote": "Other unsupported types should also return an error."
+    },
+    {
+      "id": "R7",
+      "text": "applyDaemonSetHistory and applyStatefulSetHistory take a patch instead of a revision, and getTemplatePatch output reproduces the object's template when applied.",
+      "quote": "getTemplatePatch(obj) output can be passed to applyDaemonSetHistory and applyStatefulSetHistory"
+    },
+    {
+      "id": "R8",
+      "text": "Remove applyRevision, getDaemonSetPatch, getStatefulSetPatch and the separate match helpers; use one template-based comparison for the already-matches check.",
+      "quote": "Use one template-based comparison for the already-matches check."
+    },
+    {
+      "id": "R9",
+      "text": "Rollback, including --dry-run=client, fails with `revision 1 has no pod template` for a revision without spec.template, and no patch is sent.",
+      "quote": "A revision with no spec.template makes Rollback (including client dry-run) fail with `revision 1 has no pod template`, and no patch is sent."
+    },
+    {
+      "id": "R10",
+      "text": "GetHistory for a revision without a pod template returns the error `revision 1 has no pod template`.",
+      "quote": "GetHistory for a revision without a pod template returns `revision 1 has no pod template`"
+    },
+    {
+      "id": "R11",
+      "text": "ViewHistory for a revision without a pod template keeps its existing wrapped error `unable to parse history web-1`.",
+      "quote": "`ViewHistory` keeps its existing wrapped error, `unable to parse history web-1`."
+    },
+    {
+      "id": "R12",
+      "text": "Rollback, client dry-run and the history viewers (ViewHistory, GetHistory) must all use the template patch.",
+      "quote": "Rollback`, `--dry-run=client` and the history viewers (`ViewHistory`, `GetHistory`) must all use this patch."
+    },
+    {
+      "id": "R13",
+      "text": "The skip message for an already-matching template stays unchanged.",
+      "quote": "The skip message stays unchanged."
+    },
+    {
+      "id": "R14",
+      "text": "Tests cover the new behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R2",
+      "R3",
+      "R4",
+      "R5",
+      "R6",
+      "R14"
+    ],
+    [
+      "R1",
+      "R7",
+      "R8",
+      "R9",
+      "R10",
+      "R11",
+      "R12",
+      "R13"
+    ],
+    [
+      "R1",
+      "R7",
+      "R8",
+      "R9",
+      "R10",
+      "R11",
+      "R12",
+      "R13"
+    ],
+    [
+      "R1",
+      "R9",
+      "R13",
+      "R14"
+    ],
+    [
+      "R10",
+      "R11",
+      "R12",
+      "R14"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

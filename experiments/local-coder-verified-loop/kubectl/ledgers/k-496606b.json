@@ -1,0 +1,72 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "An empty non-nil pod-level &ResourceRequirements{} with a Guaranteed container must classify as Guaranteed (container-level fallback).",
+      "quote": "empty pod-level resources object with a single container that has equal CPU and memory requests and limits must classify as Guaranteed"
+    },
+    {
+      "id": "R2",
+      "text": "Pod-level resources with empty non-nil Requests and Limits lists and a Guaranteed container must classify as Guaranteed.",
+      "quote": "empty non-nil Requests and Limits lists"
+    },
+    {
+      "id": "R3",
+      "text": "When pod-level resources are empty, QoS is computed from the containers' requests and limits, the same as when Spec.Resources is nil.",
+      "quote": "QoS must then be computed from the containers' requests and limits"
+    },
+    {
+      "id": "R4",
+      "text": "When pod-level resources contain entries, QoS comes only from them and the containers' settings are ignored.",
+      "quote": "QoS must still come only from them and ignore the containers"
+    },
+    {
+      "id": "R5",
+      "text": "Pod-level CPU and memory requests and limits all set to \"0\" with a Guaranteed container must classify as BestEffort, since zero entries count as set.",
+      "quote": "A pod with pod-level CPU and memory requests and limits all set to \"0\" and a fully specified Guaranteed container must classify as BestEffort"
+    },
+    {
+      "id": "R6",
+      "text": "Existing pod-level Guaranteed, Burstable and hugepages classification results must remain unchanged.",
+      "quote": "Pod-level Guaranteed, Burstable and hugepages cases must keep their current results."
+    },
+    {
+      "id": "R7",
+      "text": "The decision whether pod-level resources are set must use the existing component-helpers resource helper (IsPodLevelResourcesSet).",
+      "quote": "Use the repository's existing component-helpers resource helper that decides whether pod-level resources are set."
+    },
+    {
+      "id": "R8",
+      "text": "No new exported API may be added.",
+      "quote": "Do not add new exported API."
+    },
+    {
+      "id": "R9",
+      "text": "Tests must cover the new empty pod-level resources behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R4",
+      "R5",
+      "R6"
+    ],
+    [
+      "R1",
+      "R2",
+      "R3",
+      "R5",
+      "R7",
+      "R8",
+      "R9"
+    ],
+    [
+      "R1",
+      "R3",
+      "R9"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

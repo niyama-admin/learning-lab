@@ -1,0 +1,58 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.1320141,
+  "slices": [
+    {
+      "title": "Add NewDetachableReader to the term package",
+      "instructions": "In pkg/util/term/term.go, add the exported function NewDetachableReader(r io.Reader, detachKeys string) (io.Reader, error). It parses detachKeys with the already imported github.com/moby/term package, using term.ToBytes(string) ([]byte, error). It returns that error if parsing fails. Also treat an empty key list as an error. Otherwise it returns a new unexported type, for example detachableReader, which holds the underlying reader, the key bytes, and a count of how many key bytes have matched so far. Add the needed imports only. The Read method calls the underlying Read into the caller's buffer. Then it scans the returned bytes for the full key sequence. The scan must also catch a sequence split across two Read calls. Carry the matched-prefix count between calls and hold back no data except what the match logic strictly needs. When the full sequence is found, Read returns the number of bytes before the sequence start and io.EOF, and the sequence bytes are never returned. A partial sequence, such as a lone \\x10, passes through unchanged with a nil error. Any other error from the underlying reader is returned unchanged, with the byte count the underlying read gave. Create the new file pkg/util/term/term_test.go in package term. Use a table-driven test with strings.NewReader or a small fake reader. Cover these cases: (1) \"ctrl-p,ctrl-q\" on \"data before\\x10\\x11data after\" returns 11 bytes \"data before\" and io.EOF on the first Read. (2) A lone \\x10 with no \\x11 passes through unchanged with a nil error. (3) A single-key spec \"ctrl-a\" detaches. (4) An invalid spec such as \"ctrl-\" or \"bogus\" returns an error. (5) An underlying reader that returns a custom error has that error returned unchanged. Nothing else in the repo changes in this slice.",
+      "files": [
+        "pkg/util/term/term.go",
+        "pkg/util/term/term_test.go"
+      ],
+      "doneWhen": [
+        "NewDetachableReader exists with the exact signature and go build ./pkg/util/term/... succeeds",
+        "The new tests in term_test.go pass, along with the existing term tests",
+        "The 11-byte \"data before\" plus io.EOF case is asserted"
+      ]
+    },
+    {
+      "title": "Make reattachMessage independent of restart policy",
+      "instructions": "In pkg/cmd/attach/attach.go, change the method (o *AttachOptions) reattachMessage(containerName string, rawTTY bool) string. Remove the `o.Pod.Spec.RestartPolicy != corev1.RestartPolicyAlways` condition. It returns \"\" only when o.Quiet is true, o.Stdin is false, or rawTTY is false. Keep the ephemeral-container branch text unchanged. Change the non-ephemeral text to \"Session ended, resume using '%s %s -c %s -n %s -i -t' command\", with no \"when the pod is running\" suffix. Then update pkg/cmd/attach/attach_test.go, in TestReattachMessage (around lines 499-570). Change the expected string that ends in \"command when the pod is running\" to the new text. Look at the other table cases. Any case that expected an empty string only because of a restart policy other than Always must now expect the new message. Add a case for a pod with RestartPolicyNever, Stdin true and rawTTY true. It expects \"Session ended, resume using 'kubectl foo -c bar -n test -i -t' command\". Follow the existing case structure.",
+      "files": [
+        "pkg/cmd/attach/attach.go",
+        "pkg/cmd/attach/attach_test.go"
+      ],
+      "doneWhen": [
+        "reattachMessage no longer reads the pod's RestartPolicy",
+        "TestReattachMessage passes with the new text and includes the RestartPolicyNever case",
+        "go test ./pkg/cmd/attach/... passes"
+      ]
+    },
+    {
+      "title": "Add DetachKeys option and --detach-keys flag to attach",
+      "instructions": "In pkg/cmd/attach/attach.go, add the field `DetachKeys string` to AttachOptions. Add a package const defaultDetachKeys = \"ctrl-p,ctrl-q\" next to the other consts. In NewCmdAttach, after the quiet flag, register cmd.Flags().StringVar(&o.DetachKeys, \"detach-keys\", defaultDetachKeys, \"Override the key sequence for detaching a container\"). Do not change NewAttachOptions. Directly constructed options, such as those run.go builds, keep an empty DetachKeys, and the wrapping below must handle that. In DefaultAttachFunc, inside the returned closure, just before the o.Attach.Attach call, build `stdin := o.In`. If o.Stdin is true and raw is true, pick keys := o.DetachKeys, and use defaultDetachKeys if it is empty. Then call term.NewDetachableReader(o.In, keys). The term package is already imported in this file. On error, return fmt.Errorf(\"could not bind detach keys: %v\", err), so the message begins \"could not bind detach keys: \". On success, use the returned reader as stdin. Pass stdin instead of o.In to o.Attach.Attach. In pkg/cmd/attach/attach_test.go, add a test. First, one that builds the command with NewCmdAttach, using the cmdtesting factory helpers that the existing tests in the file already use, and asserts that the --detach-keys flag exists with default \"ctrl-p,ctrl-q\" and the new usage text. Second, one that calls DefaultAttachFunc with a stub RemoteAttach (the file probably already has one; reuse it). Use Stdin true, raw true and DetachKeys \"bogus-key\", and assert the returned func yields an error starting with \"could not bind detach keys: \". If DefaultAttachFunc needs a REST config to get that far, set the options up the way the earlier tests do, and call this test with a config that makes RESTClientFor succeed (for example &restclient.Config{Host: \"http://localhost\"}). Pod and container must be non-nil.",
+      "files": [
+        "pkg/cmd/attach/attach.go",
+        "pkg/cmd/attach/attach_test.go"
+      ],
+      "doneWhen": [
+        "kubectl attach has a --detach-keys string flag defaulting to \"ctrl-p,ctrl-q\" with the specified description",
+        "An invalid key spec gives an error beginning \"could not bind detach keys: \" in the default attach function",
+        "go test ./pkg/cmd/attach/... passes"
+      ]
+    },
+    {
+      "title": "Add --detach-keys flag to kubectl run and pass it to attach",
+      "instructions": "In pkg/cmd/run/run.go, add the field `DetachKeys string` to RunOptions (next to Quiet or TTY). In addRunFlags, register cmd.Flags().StringVar(&opt.DetachKeys, \"detach-keys\", opt.DetachKeys, i18n.T(\"Override the key sequence for detaching a container.\")). Note that the default must show as \"ctrl-p,ctrl-q\". So in NewRunOptions set DetachKeys: \"ctrl-p,ctrl-q\" in the returned struct. Then, in Run, where the attach.AttachOptions literal is built (around line 332), add DetachKeys: o.DetachKeys. An empty value still works, because attach falls back to its default. Do not change any other file. The files list has no run test file, so add no test. Verify by building and by running the existing run tests.",
+      "files": [
+        "pkg/cmd/run/run.go"
+      ],
+      "doneWhen": [
+        "kubectl run accepts --detach-keys, defaulting to \"ctrl-p,ctrl-q\"",
+        "The value is passed into attach.AttachOptions.DetachKeys",
+        "go build ./... and go test ./pkg/cmd/run/... pass"
+      ]
+    }
+  ]
+}

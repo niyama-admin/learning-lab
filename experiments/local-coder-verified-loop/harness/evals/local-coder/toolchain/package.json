@@ -1,0 +1,16 @@
+{
+  "name": "acp-local-coder-eval-toolchain",
+  "private": true,
+  "description": "Pinned graders for the local-coder eval's TypeScript and React tasks. Installed with npm ci --ignore-scripts; never published.",
+  "type": "module",
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

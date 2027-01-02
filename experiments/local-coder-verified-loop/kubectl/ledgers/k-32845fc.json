@@ -1,0 +1,111 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "CompletionFunc is an exported type func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) in pkg/util/completion.",
+      "quote": "export a type `CompletionFunc func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective)`"
+    },
+    {
+      "id": "R2",
+      "text": "CompGetResourceList is exported, takes variadic verbs, filters by them, and returns every resource when no verbs are given.",
+      "quote": "with no verbs it returns every resource"
+    },
+    {
+      "id": "R3",
+      "text": "Existing callers of the resource-listing helper must still filter on \"get\".",
+      "quote": "Existing callers must still filter on \"get\"."
+    },
+    {
+      "id": "R4",
+      "text": "resourceFieldCompletionFunc is wired as explain's ValidArgsFunction, with apiVersion returning the --api-version flag value at completion time.",
+      "quote": "wire it as the explain command's ValidArgsFunction"
+    },
+    {
+      "id": "R5",
+      "text": "With a prior argument already present, or \"..\" in the input, return nothing with NoFileComp.",
+      "quote": "with a prior argument already present, or \"..\" in the input, return nothing with NoFileComp"
+    },
+    {
+      "id": "R6",
+      "text": "With no dot in the input, offer resource names each suffixed with \".\" and directive NoFileComp|NoSpace.",
+      "quote": "offer resource names each suffixed with \".\" and the directive NoFileComp|NoSpace"
+    },
+    {
+      "id": "R7",
+      "text": "With a dot, parse everything before the last dot as resource[.group][.fields] like explain's Run, and offer sorted matching child fields from the OpenAPI v3 schema.",
+      "quote": "parse everything before the last dot as resource[.group][.fields] the way explain's Run does"
+    },
+    {
+      "id": "R8",
+      "text": "Expandable fields (objects, arrays of objects, via $ref and single-element allOf) end in \".\" and are listed before leaves, each group sorted.",
+      "quote": "with expandable ones (objects, arrays of objects, following $ref and single-element allOf) ending in \".\" and listed before leaves"
+    },
+    {
+      "id": "R9",
+      "text": "Maps and primitives are leaves and cannot be expanded, so completing under them returns an empty list with NoFileComp.",
+      "quote": "Maps and primitives are leaves and cannot be expanded."
+    },
+    {
+      "id": "R10",
+      "text": "Without --api-version, also offer group-qualified resource names (e.g. \"deployments.apps.\") once each, even when the field lookup finds nothing.",
+      "quote": "also offer group-qualified resource names (e.g. \"deployments.apps.\") once each"
+    },
+    {
+      "id": "R11",
+      "text": "With --api-version, do not offer group-qualified names and use that group/version's schema for fields.",
+      "quote": "With `--api-version`, don't offer them, use that group/version for the schema"
+    },
+    {
+      "id": "R12",
+      "text": "With --api-version, unserved or malformed versions (e.g. \"a/b/c\") return nothing.",
+      "quote": "return nothing for unserved or malformed versions"
+    },
+    {
+      "id": "R13",
+      "text": "Add NoSpace only when some completion is expandable.",
+      "quote": "Add NoSpace only when some completion is expandable."
+    },
+    {
+      "id": "R14",
+      "text": "Tests cover the new behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R1",
+      "R2",
+      "R3"
+    ],
+    [
+      "R4",
+      "R5",
+      "R6",
+      "R14"
+    ],
+    [
+      "R7",
+      "R8",
+      "R13",
+      "R14"
+    ],
+    [
+      "R8",
+      "R9",
+      "R13",
+      "R14"
+    ],
+    [
+      "R10",
+      "R13",
+      "R14"
+    ],
+    [
+      "R11",
+      "R12",
+      "R14"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

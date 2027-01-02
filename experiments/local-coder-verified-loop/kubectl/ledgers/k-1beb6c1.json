@@ -1,0 +1,84 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "A node whose kubernetes.io/os label equals \"windows\" makes the sysadmin profile build a Windows host-process pod with Spec.OS set to Windows.",
+      "quote": "If the label equals \"windows\", the pod must be configured as a Windows Host Process Container"
+    },
+    {
+      "id": "R2",
+      "text": "On a Windows node, pod-level WindowsOptions.HostProcess is true and pod-level RunAsUserName is `NT AUTHORITY\\SYSTEM`.",
+      "quote": "pod RunAsUserName `NT AUTHORITY\\SYSTEM`"
+    },
+    {
+      "id": "R3",
+      "text": "On a Windows node the pod has HostNetwork enabled.",
+      "quote": "Enable `HostNetwork`."
+    },
+    {
+      "id": "R4",
+      "text": "On a Windows node HostPID and HostIPC are not set, and no /host volume or volume mount is added.",
+      "quote": "Do not set HostPID or HostIPC, and do not add the `/host` volume or its mount."
+    },
+    {
+      "id": "R5",
+      "text": "On a Windows node the debug container's Linux security context is cleared, so no Privileged or other Linux security context remains.",
+      "quote": "Clear any Linux security context on the debug container"
+    },
+    {
+      "id": "R6",
+      "text": "The debug container's WindowsOptions.RunAsUserName defaults to `NT AUTHORITY\\SYSTEM` on a Windows node.",
+      "quote": "The container's WindowsOptions.RunAsUserName defaults to `NT AUTHORITY\\SYSTEM`"
+    },
+    {
+      "id": "R7",
+      "text": "A RunAsUserName from the custom profile (e.g. NetworkService) overrides the container-level value, while the pod-level value stays `NT AUTHORITY\\SYSTEM`.",
+      "quote": "the pod-level value stays `NT AUTHORITY\\SYSTEM`"
+    },
+    {
+      "id": "R8",
+      "text": "Other pod fields stay as for node debugging: NodeName, RestartPolicy Never, the toleration, and the managed-by label.",
+      "quote": "Pod fields otherwise stay as for node debugging"
+    },
+    {
+      "id": "R9",
+      "text": "Nodes without the Windows label, including nodes with no labels, behave exactly as before: host namespaces, root partition mounted, privileged container.",
+      "quote": "Nodes without the Windows label, including nodes with no labels, must behave exactly as before"
+    },
+    {
+      "id": "R10",
+      "text": "Profiles other than sysadmin are unaffected.",
+      "quote": "Other profiles are unaffected."
+    },
+    {
+      "id": "R11",
+      "text": "Tests cover the new behaviour.",
+      "quote": "Tests cover the new behaviour."
+    }
+  ],
+  "covers": [
+    [
+      "R1",
+      "R2",
+      "R3",
+      "R4",
+      "R8",
+      "R9",
+      "R10",
+      "R11"
+    ],
+    [
+      "R5",
+      "R6",
+      "R11"
+    ],
+    [
+      "R7",
+      "R6",
+      "R8",
+      "R11"
+    ]
+  ],
+  "writer": "claude-sonnet-5-5",
+  "attempts": 1
+}

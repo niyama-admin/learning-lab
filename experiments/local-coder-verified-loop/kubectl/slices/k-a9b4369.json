@@ -1,0 +1,76 @@
+{
+  "planner": "claude-sonnet-5-5",
+  "attempts": 1,
+  "costUsd": 0.20422079999999998,
+  "slices": [
+    {
+      "title": "Add getTemplatePatch with tests (unused yet)",
+      "instructions": "In pkg/polymorphichelpers/history.go add a new function `func getTemplatePatch(obj runtime.Object) ([]byte, error)`, placed next to applyDaemonSetHistory. Do not change any existing function in this slice. Behaviour: switch on the concrete type of obj. For *appsv1.ControllerRevision, decode obj.Data.Raw into a map[string]interface{} using the already imported `k8s.io/apimachinery/pkg/util/json` package (its Unmarshal keeps whole numbers as int64, so a value like 9007199254740993 is not rounded; do not use encoding/json). Read the map under key \"spec\" and then key \"template\". If Raw is empty, or spec or template is missing or not a map, return the error fmt.Errorf(\"revision %d has no pod template\", rev.Revision). For *appsv1.DaemonSet and *appsv1.StatefulSet, json.Marshal the object, decode it into a map the same way (as the old getDaemonSetPatch in rollback.go does), and take spec.template. Any other type returns an error such as fmt.Errorf(\"unsupported type %T for pod template patch\", obj). Then set template[\"$patch\"]=\"replace\", wrap it as {\"spec\":{\"template\":template}} and return json.Marshal of that wrapper. Marshalling the same input twice must give identical bytes, because slices 2 and 3 compare patches as bytes. In pkg/polymorphichelpers/history_test.go add tests, following the style of the existing tests in that file. (1) A ControllerRevision whose Raw holds extra fields (metadata labels, spec.replicas, spec.minReadySeconds) plus spec.template gives a patch that, when decoded, has only the key spec, with only the key template under it, containing $patch=replace. (2) A DaemonSet and a StatefulSet each give a patch with their template and $patch replace. (3) A revision with Raw `{\"spec\":{}}` and a revision with empty Raw both give the error `revision 1 has no pod template` (set Revision: 1). (4) An unsupported type, for example *corev1.Pod, gives an error. (5) A revision whose template has an annotation or env value containing the integer 9007199254740993 produces a patch string that still contains 9007199254740993. Add any imports the tests need. Nothing else changes.",
+      "files": [
+        "pkg/polymorphichelpers/history.go",
+        "pkg/polymorphichelpers/history_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/polymorphichelpers/... succeeds",
+        "go test ./pkg/polymorphichelpers/... passes, including the new getTemplatePatch tests",
+        "getTemplatePatch exists and no other non-test code was changed"
+      ]
+    },
+    {
+      "title": "DaemonSet: patch-based apply, viewers and rollback",
+      "instructions": "Switch DaemonSet over to the template patch everywhere, in one step so it still compiles. In history.go change the signature to `func applyDaemonSetHistory(ds *appsv1.DaemonSet, patch []byte) (*appsv1.DaemonSet, error)`. The body stays the same, except that it passes `patch` to strategicpatch.StrategicMergePatch instead of history.Data.Raw. In DaemonSetHistoryViewer.ViewHistory, inside the closure passed to printHistory, first call `patch, err := getTemplatePatch(history)` and return the error if it fails, then call applyDaemonSetHistory(ds, patch). printHistory already wraps any error as `unable to parse history <name>`, so do not change printHistory. In DaemonSetHistoryViewer.GetHistory, do the same per revision. Call getTemplatePatch(h) and return its error unchanged (so the message is `revision 1 has no pod template`), then call applyDaemonSetHistory. In rollback.go, for DaemonSetRollbacker.Rollback, call `patch, err := getTemplatePatch(toHistory)` right after toHistory is found and before the client dry-run branch. Return the error unchanged, so no patch is sent, including in dry-run. In the DryRunClient branch call applyDaemonSetHistory(ds, patch). Replace the daemonSetMatch call with a new generic helper `func templateMatches(current runtime.Object, patch []byte) (bool, error)`. It calls getTemplatePatch(current) and returns bytes.Equal with patch. Because both sides come from getTemplatePatch, the bytes are normalised. Keep the skip message string unchanged. The server Patch call must pass `patch` (not toHistory.Data.Raw) with types.StrategicMergePatchType. Delete daemonSetMatch and getDaemonSetPatch from rollback.go. Leave the StatefulSet code and the imports it still needs alone. Remove only imports that become unused. In history_test.go, update the existing DaemonSet apply test (around line 509): replace the getDaemonSetPatch call with getTemplatePatch(tt.expected), drop the ControllerRevision wrapper, and call applyDaemonSetHistory(tt.source, patch). Do not add new test files.",
+      "files": [
+        "pkg/polymorphichelpers/history.go",
+        "pkg/polymorphichelpers/rollback.go",
+        "pkg/polymorphichelpers/history_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/polymorphichelpers/... succeeds",
+        "go test ./pkg/polymorphichelpers/... passes",
+        "getDaemonSetPatch and daemonSetMatch no longer exist",
+        "applyDaemonSetHistory takes a []byte patch",
+        "DaemonSet rollback sends only the getTemplatePatch bytes"
+      ]
+    },
+    {
+      "title": "StatefulSet: patch-based apply, viewers and rollback",
+      "instructions": "Do the same for StatefulSet. In history.go change the signature to `func applyStatefulSetHistory(sts *appsv1.StatefulSet, patch []byte) (*appsv1.StatefulSet, error)`, using `patch` in StrategicMergePatch. In StatefulSetHistoryViewer.ViewHistory (inside the printHistory closure) and in GetHistory, call getTemplatePatch(history) first and return its error as-is, then call applyStatefulSetHistory(sts, patch). In rollback.go, for StatefulSetRollbacker.Rollback, compute `patch, err := getTemplatePatch(toHistory)` right after toHistory is found, before the client dry-run branch, and return the error unchanged. In the dry-run branch use applyStatefulSetHistory(sts, patch) and printPodTemplate(&applied.Spec.Template). Replace the statefulsetMatch call with templateMatches(sts, patch) (added in the previous slice). Pass `patch` to the server Patch call with types.StrategicMergePatchType. The skip message stays unchanged. Delete applyRevision, statefulsetMatch, getStatefulSetPatch and the `appsCodec` variable. Remove imports that become unused (likely strategicpatch, scheme and possibly others; keep json, which getDeploymentPatch uses). In rollback_test.go update TestStatefulSetApplyRevision: use getTemplatePatch(tt.expected) and applyStatefulSetHistory(tt.source, patch) in place of getStatefulSetPatch and applyRevision, drop the ControllerRevision wrapper, and fix the comment about TypeMeta. Remove test imports that become unused (for example runtime) only if nothing else uses them.",
+      "files": [
+        "pkg/polymorphichelpers/history.go",
+        "pkg/polymorphichelpers/rollback.go",
+        "pkg/polymorphichelpers/rollback_test.go"
+      ],
+      "doneWhen": [
+        "go build ./pkg/polymorphichelpers/... succeeds",
+        "go test ./pkg/polymorphichelpers/... passes",
+        "applyRevision, getStatefulSetPatch, statefulsetMatch, appsCodec and daemonSetMatch no longer exist anywhere",
+        "applyStatefulSetHistory takes a []byte patch"
+      ]
+    },
+    {
+      "title": "Rollback tests: only the template is patched, missing template fails",
+      "instructions": "Add tests to pkg/polymorphichelpers/rollback_test.go only, with no production changes. Use the fake clientset from `k8s.io/client-go/kubernetes/fake` (already imported) and its reactor chain (`fake.NewSimpleClientset(objs...)` or the existing `fake.Clientset{}` style) with `PrependReactor(\"patch\", \"daemonsets\"/\"statefulsets\", ...)` to capture the patch action (`k8stesting \"k8s.io/client-go/testing\"`, then cast to PatchAction and read GetPatch() and GetPatchType()). Build objects with a Selector (matchLabels) and an owner reference, so that controlledHistory and controlledHistoryV1 (which use metav1.IsControlledBy) find the ControllerRevisions. Give the ControllerRevisions a matching label, an OwnerReference with the controller's UID and Controller=true, and Revision numbers 1 and 2. Cases, run for both a DaemonSet and a StatefulSet (a table over the two kinds is fine; at most about 150 lines): (1) Rollback(obj, nil, 1, cmdutil.DryRunNone) on a live object whose template differs from revision 1, where revision 1 Data.Raw contains extra fields (metadata labels/annotations, spec.replicas, spec.minReadySeconds) plus spec.template: the patch sent equals getTemplatePatch of the revision (assert that the decoded patch has only top-level key spec with only key template, and that none of the extra fields appear). The patch type must be types.StrategicMergePatchType, and the result is rollbackSuccess. (2) A revision 1 with Raw `{\"spec\":{}}`: Rollback with DryRunNone and with DryRunClient both return an error whose text equals `revision 1 has no pod template`, and no patch action was recorded. (3) The skip case: when the live template already equals revision 1, the result starts with `skipped rollback (current template already matches revision 1)` and no patch is sent. Reuse cmdutil \"k8s.io/kubectl/pkg/cmd/util\" for DryRun constants. Add imports as needed.",
+      "files": [
+        "pkg/polymorphichelpers/rollback_test.go"
+      ],
+      "doneWhen": [
+        "go test ./pkg/polymorphichelpers/... passes",
+        "The new tests assert that only the spec.template replace patch is sent for both kinds",
+        "The new tests assert the `revision 1 has no pod template` error with no patch sent, for DryRunNone and DryRunClient",
+        "The new tests assert the skip message"
+      ]
+    },
+    {
+      "title": "History viewer tests for missing pod template",
+      "instructions": "Add tests to pkg/polymorphichelpers/history_test.go only, with no production changes. Follow how the existing history tests in that file build fake clients and objects for DaemonSetHistoryViewer and StatefulSetHistoryViewer (read the file first and reuse its helpers for owner references and labels; if none fit, build a DaemonSet/StatefulSet with Spec.Selector matchLabels and a ControllerRevision with the same label, an OwnerReference with Controller=true and the owner's UID, Name \"web-1\" and Revision 1, with Data.Raw set to `{\"spec\":{}}`). For each of the two viewers: (1) GetHistory(namespace, name) returns an error whose message is exactly `revision 1 has no pod template`. (2) ViewHistory(namespace, name, 1) returns an error whose message is exactly `unable to parse history web-1`. Also add one positive test per viewer: a revision whose Raw contains extra fields (metadata labels, spec.replicas) plus a spec.template with a different image than the live object. GetHistory returns an object (cast to *appsv1.DaemonSet or *appsv1.StatefulSet) whose Spec.Template matches the revision template, while its Spec.Replicas and ObjectMeta labels stay equal to the live object's.",
+      "files": [
+        "pkg/polymorphichelpers/history_test.go"
+      ],
+      "doneWhen": [
+        "go test ./pkg/polymorphichelpers/... passes",
+        "The missing-template GetHistory and ViewHistory error messages are asserted for both DaemonSet and StatefulSet",
+        "The test shows that extra revision fields do not leak into the object returned by GetHistory"
+      ]
+    }
+  ]
+}
